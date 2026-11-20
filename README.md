@@ -1,0 +1,41 @@
+# Pi Agent Extensions
+
+> Details, explanations, and story with bad jokes will be published later on [rakshazi.me/blog](https://rakshazi.me/blog/) and linked here. In meantime, check what's already there (and oh boy, there is *a lot* of unhinged stuff, I promise).
+
+This is my personal set of extensions for [Pi Agent](https://pi.dev), and it is "opinionated".
+The thing is: over time I tried various harnesses, and approaches, so I got my own set of expectations and preferences
+on how it should behave. Some of the extensions here are fifth or sixths iteration (due to migration from harness to harness), while others are brand new. You won't find in this repo anything *WOAH, mind-blowing!*, just a set of stuff that works exactly as I want it to.
+
+You can use any extension as-is (though, mind requirements), but I bet you will find it more useful to fork them and modify for your own taste and approaches.
+
+This is what I use daily.
+
+
+## Installation
+
+> In case you are brave enough to use as-is
+
+```bash
+git clone https://github.com/rakshazi/pi-extensions.git ~/.pi/agent/extensions
+```
+
+## What's inside?
+
+Small stuff:
+
+- comment-gate: short comments
+- slop-guard: ban annoying slop patterns
+- tab-title: nice, state aware, animated terminal tab title
+
+Pretty-specific stuff:
+
+- session-title: automatically name your session title, calibrated to use with small 1-2b models. Wworks properly even with bare skill invocations and whatnot
+
+In-context-learning stuff:
+
+- rulebooks: basically path-scoped rules from other harnesses. When agent touches a file that matches a glob pattern, rulebook (a file from ~/.pi/agent/rules/something.md) contents attached to the tool result.
+- ttsr: simplified port of OMP's [Time-Traveling Stream Rules](https://omp.sh/docs/ttsr). Same as rulebooks, but for specific regex/asp patterns. Don't want agent to ignore errors `resp, _ := http.Do()`? Add new `~/pi/agent/rules/stop-doing-that-shit.md` with regex, and once it tries to do it again, tool result with have attached rule reminder. Also works when you want to teach agent new language (or tooling) tricks.
+
+Special modes stuff:
+
+- plan-mode: this is a tricky one. It is an opinionated plan mode that has the following algorithm: investigate & interview -> write plan -> review it with subagent -> propose plan. Then you decide to either implement it (new session or the current one), adjust, or save the plan file for later and exit. Has dependencies on subagents and a user interview tools, so check extension's README before using.
