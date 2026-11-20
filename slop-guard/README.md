@@ -17,7 +17,7 @@ Only text that lands is checked: `content` for `write`, every `edits[].newText` 
 
 ## What it skips
 
-Paths matching `SKIP_FILE`: `node_modules/`, `vendor/`, generated mocks and API docs, lock files, and the extension's own `index.ts`, whose patterns are the subject. The self-exemption matches the installed location, a path ending in `extensions/slop-guard/index.ts`.
+Paths matching `SKIP_FILE`: `node_modules/`, `vendor/`, generated mocks and API docs, lock files, and the extension's own `index.ts`, whose patterns are the subject. The self-exemption matches the installed location, a path ending in `extensions/slop-guard/index.ts` or `pi-extensions/slop-guard/index.ts`.
 
 ## Limits
 

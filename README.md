@@ -16,7 +16,7 @@ This is what I use daily.
 > In case you are brave enough to use as-is
 
 ```bash
-git clone https://github.com/rakshazi/pi-extensions.git ~/.pi/agent/extensions
+pi install git:github.com/rakshazi/pi-extensions
 ```
 
 ## What's inside?

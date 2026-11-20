@@ -3,7 +3,7 @@ import * as path from "node:path";
 /** True when any ast-grep pattern matches the source; the language comes from the file extension. */
 export type AstMatch = (filePath: string, source: string, patterns: string[]) => boolean;
 
-/** Loads ast-grep, or returns null when its packages are not installed beside the extension. */
+/** Loads ast-grep, or returns null when its packages are not installed. */
 export async function loadAstMatch(): Promise<AstMatch | null> {
 	try {
 		// optional native addon: a static import would take the whole extension down with it

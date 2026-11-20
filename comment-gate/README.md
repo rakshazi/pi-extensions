@@ -22,7 +22,7 @@ A comment that earns its lines, a license header for example, gets through with 
 
 ## What it skips
 
-Paths matching `SKIP_FILE`: `node_modules/`, `vendor/`, generated mocks and API docs, and the extension's own `index.ts`. The self-exemption matches the installed location, a path ending in `extensions/comment-gate/index.ts`.
+Paths matching `SKIP_FILE`: `node_modules/`, `vendor/`, generated mocks and API docs, and the extension's own `index.ts`. The self-exemption matches the installed location, a path ending in `extensions/comment-gate/index.ts` or `pi-extensions/comment-gate/index.ts`.
 
 ## Limits
 

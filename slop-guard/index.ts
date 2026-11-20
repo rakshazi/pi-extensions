@@ -33,7 +33,7 @@ const SKIP_FILE: RegExp[] = [
 	/-lock\.json$/,
 	/\/go\.sum$/,
 	/\/pnpm-lock\.yaml$/,
-	/(?:^|\/)extensions\/slop-guard\/index\.(?:ts|js)$/,
+	/(?:^|\/)(?:pi-)?extensions\/slop-guard\/index\.(?:ts|js)$/,
 ];
 
 // Diagnostics must never turn a fail-open catch into a fail-closed throw.

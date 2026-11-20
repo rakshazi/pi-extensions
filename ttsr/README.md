@@ -25,24 +25,24 @@ The original tool output stays untouched above it. Several rules can share one n
 | `~/.pi/agent/extensions/ttsr/glob.ts` | Path glob compilation and the glob-shorthand test |
 | `~/.pi/agent/extensions/ttsr/rules.test.ts` | `node:test` suite, no Pi process needed |
 | `~/.pi/agent/extensions/ttsr/ast.ts` | Loads ast-grep and matches `astCondition` patterns |
-| `~/.pi/agent/extensions/ttsr/package.json` | Pins the two ast-grep packages and marks the directory as ES modules |
+| `~/.pi/agent/extensions/package.json` | The package manifest of the whole repo; pins the two ast-grep packages |
 | `~/.pi/agent/extensions/ttsr/ast.test.ts` | AST matching on the real engine; fails when it is not installed |
 | `~/.pi/agent/extensions/ttsr/parity.test.ts` | oh-my-pi frontmatter parity and load-problem cases |
 | `~/.pi/agent/extensions/ttsr/ledger.test.ts` | Cooldown modes, resume, the session entry |
 | `~/.pi/agent/extensions/ttsr/harness.ts` | Test-only fake of the Pi API over a session branch |
 | `~/.pi/agent/rules/*.md` | The rule files it reads |
 
-Pi discovers `extensions/*/index.ts` automatically. No settings entry is needed.
+The paths are those of a clone into `~/.pi/agent/extensions`, where Pi discovers `extensions/*/index.ts` automatically and no settings entry is needed.
 
 ## Install
 
-Regex rules work as soon as the directory exists. `astCondition` rules need ast-grep, which comes as two npm packages with prebuilt binaries:
+Regex rules work as soon as the directory exists. `astCondition` rules need ast-grep, which comes as two npm packages with prebuilt binaries. `pi install` of the repo as a package installs them. A plain clone needs one command:
 
 ```sh
-cd ~/.pi/agent/extensions/ttsr && npm install --ignore-scripts
+cd ~/.pi/agent/extensions && npm install
 ```
 
-npm installs the prebuilt binary for the machine it runs on. When Pi runs in a container that mounts this directory, run the install somewhere with the same OS, CPU architecture and libc as the container. Without it the extension still loads, regex rules still fire, and one warning at session start says how many `astCondition` rules are off.
+The `.npmrc` in the repo root keeps install scripts off and keeps Pi's own packages, declared as peers, out of `node_modules`. npm installs the prebuilt binary for the machine it runs on. When Pi runs in a container that mounts this directory, run the install somewhere with the same OS, CPU architecture and libc as the container. Without it the extension still loads, regex rules still fire, and one warning at session start says how many `astCondition` rules are off.
 
 ## How it works
 

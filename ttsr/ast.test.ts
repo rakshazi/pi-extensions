@@ -11,7 +11,7 @@ import { MAX_AST_PARTS, MAX_SCAN_CHARS, matchingRules, parseRule, payloadOf } fr
 
 // a missing engine has to fail this suite loudly: every case below asserts a positive match
 const astMatch = await loadAstMatch();
-assert.ok(astMatch, "ast-grep did not load: run npm install --ignore-scripts in this directory");
+assert.ok(astMatch, "ast-grep did not load: run npm install in the repo root");
 
 const SPLIT_N = "strings.SplitN($S, $SEP, 2)";
 
@@ -136,7 +136,7 @@ test("without node_modules the extension warns once and regex rules keep working
 	const here = import.meta.dirname;
 	for (const name of fs.readdirSync(here)) {
 		const isSource = name.endsWith(".ts") && !name.endsWith(".test.ts");
-		if (isSource || name === "package.json") fs.copyFileSync(path.join(here, name), path.join(copy, name));
+		if (isSource) fs.copyFileSync(path.join(here, name), path.join(copy, name));
 	}
 	fs.mkdirSync(path.join(copy, "agent", "rules"), { recursive: true });
 	fs.writeFileSync(path.join(copy, "agent", "rules", "split-n.md"), STRINGS_CUT_FIXTURE);
@@ -171,7 +171,7 @@ test("without node_modules the extension warns once and regex rules keep working
 
 	assert.deepEqual(JSON.parse(stdout.trim().split("\n").at(-1) ?? ""), {
 		warnings: [
-			"ttsr: ast-grep is not installed, 1 astCondition rules are off. Run npm install --ignore-scripts in ~/.pi/agent/extensions/ttsr",
+			"ttsr: ast-grep is not installed, 1 astCondition rules are off. Run npm install in the pi-extensions directory",
 		],
 		ast: false,
 		regex: true,

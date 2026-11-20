@@ -1,0 +1,28 @@
+{
+	"name": "pi-extensions",
+	"version": "0.1.0",
+	"description": "Personal extensions for the Pi coding agent",
+	"license": "LGPL-3.0-or-later",
+	"repository": "github:rakshazi/pi-extensions",
+	"keywords": ["pi-package"],
+	"type": "module",
+	"pi": {
+		"extensions": [
+			"./comment-gate/index.ts",
+			"./plan-mode/index.ts",
+			"./rulebooks/index.ts",
+			"./session-title/index.ts",
+			"./slop-guard/index.ts",
+			"./tab-title/index.ts",
+			"./ttsr/index.ts"
+		]
+	},
+	"dependencies": {
+		"@ast-grep/lang-go": "0.0.6",
+		"@ast-grep/napi": "0.51.3"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*",
+		"typebox": "*"
+	}
+}

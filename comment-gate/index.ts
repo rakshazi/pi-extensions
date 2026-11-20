@@ -13,7 +13,7 @@ const SKIP_FILE = [
 	/\.pb\.go$/,
 	/(?:^|\/)docs\/docs\.go$/,
 	/(?:^|\/)docs\/swagger\./,
-	/(?:^|\/)extensions\/comment-gate\/index\.(?:ts|js)$/,
+	/(?:^|\/)(?:pi-)?extensions\/comment-gate\/index\.(?:ts|js)$/,
 ];
 
 type Hit = { kind: "run" | "long" | "doc"; line: number };

@@ -43,7 +43,7 @@ export default function ttsr(pi: ExtensionAPI): void {
 		if (!astMatch && astRules > 0) {
 			notify(
 				ctx,
-				`ttsr: ast-grep is not installed, ${astRules} astCondition rules are off. Run npm install --ignore-scripts in ~/.pi/agent/extensions/ttsr`,
+				`ttsr: ast-grep is not installed, ${astRules} astCondition rules are off. Run npm install in the pi-extensions directory`,
 			);
 		}
 	});
