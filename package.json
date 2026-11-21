@@ -13,6 +13,7 @@
 			"./phantom-user/index.ts",
 			"./plan-mode/index.ts",
 			"./rulebooks/index.ts",
+			"./schema-trim/index.ts",
 			"./session-title/index.ts",
 			"./slop-guard/index.ts",
 			"./tab-title/index.ts",
