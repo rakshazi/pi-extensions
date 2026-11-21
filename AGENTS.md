@@ -45,4 +45,5 @@ Personal extensions for the Pi coding agent, in TypeScript with no build step: P
 - `plan-mode/README.md` - the handoff between sessions and its exactly-once guards. Read before changing `plan-mode/index.ts`.
 - `session-title/README.md` - the settings key and what the title model receives. Read before changing `session-title/`.
 - `nosleep/README.md` - which commands it blocks, how a subagent session is told apart from the main one, and the marker that buys one long sleep.
+- `phantom-user/README.md` - which reasoning is left out of a request, when the warning fires, and what it cannot catch. Read before changing the opener pattern.
 - `slop-guard/README.md`, `comment-gate/README.md` - what gets a `write` or `edit` blocked. Read when a write in a Pi session with them loaded is rejected.

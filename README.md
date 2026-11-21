@@ -25,6 +25,7 @@ Small stuff:
 
 - comment-gate: short comments
 - nosleep: ban `sleep` > 30s for main context
+- phantom-user: prevent hallucinated user messages
 - slop-guard: ban annoying slop patterns
 - tab-title: nice, state aware, animated terminal tab title
 

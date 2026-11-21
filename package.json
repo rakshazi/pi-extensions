@@ -10,6 +10,7 @@
 		"extensions": [
 			"./comment-gate/index.ts",
 			"./nosleep/index.ts",
+			"./phantom-user/index.ts",
 			"./plan-mode/index.ts",
 			"./rulebooks/index.ts",
 			"./session-title/index.ts",
