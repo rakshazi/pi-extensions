@@ -9,6 +9,7 @@
 	"pi": {
 		"extensions": [
 			"./comment-gate/index.ts",
+			"./nosleep/index.ts",
 			"./plan-mode/index.ts",
 			"./rulebooks/index.ts",
 			"./session-title/index.ts",

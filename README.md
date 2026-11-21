@@ -24,6 +24,7 @@ pi install git:github.com/rakshazi/pi-extensions
 Small stuff:
 
 - comment-gate: short comments
+- nosleep: ban `sleep` > 30s for main context
 - slop-guard: ban annoying slop patterns
 - tab-title: nice, state aware, animated terminal tab title
 
