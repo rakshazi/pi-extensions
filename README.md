@@ -1,6 +1,6 @@
 # Pi Agent Extensions
 
-> Details, explanations, and story with bad jokes will be published later on [rakshazi.me/blog](https://rakshazi.me/blog/) and linked here. In meantime, check what's already there (and oh boy, there is *a lot* of unhinged stuff, I promise).
+> Details, explanations, and stories with bad jokes about why that even exists are on [rakshazi.me/blog/pi-extensions](https://rakshazi.me/blog/pi-extensions/).
 
 This is my personal set of extensions for [Pi Agent](https://pi.dev), and it is "opinionated".
 The thing is: over time I tried various harnesses, and approaches, so I got my own set of expectations and preferences
