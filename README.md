@@ -29,6 +29,7 @@ Small stuff:
 - schema-trim: replace bloated tool descriptions with your own
 - slop-guard: ban annoying slop patterns
 - tab-title: nice, state aware, animated terminal tab title
+- simple-exa: just web search and fetch, with protection against injection attacks in untrusted input
 
 Pretty-specific stuff:
 
