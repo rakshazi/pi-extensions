@@ -39,6 +39,7 @@ In-context-learning stuff:
 - rulebooks: basically path-scoped rules from other harnesses. When agent touches a file that matches a glob pattern, rulebook (a file from ~/.pi/agent/rules/something.md) contents attached to the tool result.
 - ttsr: simplified port of OMP's [Time-Traveling Stream Rules](https://omp.sh/docs/ttsr). Same as rulebooks, but for specific regex/asp patterns. Don't want agent to ignore errors `resp, _ := http.Do()`? Add new `~/pi/agent/rules/stop-doing-that-shit.md` with regex, and once it tries to do it again, tool result with have attached rule reminder. Also works when you want to teach agent new language (or tooling) tricks.
 
-Special modes stuff:
+Big stuff:
 
 - plan-mode: this is a tricky one. It is an opinionated plan mode that has the following algorithm: investigate & interview -> write plan -> review it with subagent -> propose plan. Then you decide to either implement it (new session or the current one), adjust, or save the plan file for later and exit. Has dependencies on subagents and a user interview tools, so check extension's README before using.
+- nodion: [nodion.com](https://app.nodion.com/?ref=5ZBGCPCZ) inference provider integration, supporting coding-plan (subscription) only models (configurable)

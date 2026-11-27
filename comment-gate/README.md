@@ -10,7 +10,7 @@ In files ending in `.go`, `.rs`, `.ts`, `.tsx`, `.py` or `.cpp`:
 |---|---|
 | Run | Two or more comment lines in a row, or a block comment that spans more than one line |
 | Long | A comment line over 120 characters (`MAXLEN`) |
-| Docstring | A Python docstring over 5 lines (`MAXDOC`) |
+| Docstring | A Python docstring over 7 lines (`MAXDOC`) |
 
 Directive lines are exempt from all three, since they are machine grammar: `//go:build`, `//nolint:`, `/// <reference`, `// @ts-ignore`, a shebang, `# noqa`, `# type:` and their kin (`isDirectiveLine`).
 

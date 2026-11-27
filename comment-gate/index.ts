@@ -3,7 +3,7 @@ import { isToolCallEventType, type ExtensionAPI } from "@earendil-works/pi-codin
 // Comment size gate: denies multi-line and >120-char comment runs from landing in source files.
 
 const MAXLEN = 120; // comment line width cap (any form)
-const MAXDOC = 5; // python docstring line cap before it becomes an essay
+const MAXDOC = 7; // python docstring line cap before it becomes an essay
 const SCOPED = /\.(go|rs|ts|tsx|py|cpp)$/;
 const SKIP_FILE = [
 	/(?:^|\/)node_modules\//,
