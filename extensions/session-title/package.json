@@ -1,0 +1,23 @@
+{
+	"name": "@rakshazi/session-title",
+	"version": "0.1.0",
+	"description": "Name a session from its first real prompt",
+	"license": "LGPL-3.0-or-later",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/rakshazi/pi-extensions.git",
+		"directory": "extensions/session-title"
+	},
+	"keywords": ["pi-package"],
+	"type": "module",
+	"pi": {
+		"extensions": ["./index.ts"]
+	},
+	"files": ["index.ts", "title.ts", "TITLE_SYSTEM.md", "README.md", "LICENSE"],
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

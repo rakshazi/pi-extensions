@@ -1,0 +1,27 @@
+{
+	"name": "@rakshazi/ttsr",
+	"version": "0.1.0",
+	"description": "Attach rule reminders to matching write and edit results",
+	"license": "LGPL-3.0-or-later",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/rakshazi/pi-extensions.git",
+		"directory": "extensions/ttsr"
+	},
+	"keywords": ["pi-package"],
+	"type": "module",
+	"pi": {
+		"extensions": ["./index.ts"]
+	},
+	"files": ["index.ts", "ast.ts", "glob.ts", "rules.ts", "README.md", "LICENSE"],
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*"
+	},
+	"dependencies": {
+		"@ast-grep/lang-go": "0.0.6",
+		"@ast-grep/napi": "0.51.3"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

@@ -1,0 +1,25 @@
+{
+	"name": "@rakshazi/nodion",
+	"version": "0.1.0",
+	"description": "Register Nodion as a Pi provider with a live model catalog",
+	"license": "LGPL-3.0-or-later",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/rakshazi/pi-extensions.git",
+		"directory": "extensions/nodion"
+	},
+	"keywords": ["pi-package"],
+	"type": "module",
+	"pi": {
+		"extensions": ["./index.ts"]
+	},
+	"files": ["index.ts", "catalog.ts", "options.ts", "panel.ts", "plan-state.ts", "plan.ts", "README.md", "LICENSE"],
+	"peerDependencies": {
+		"@earendil-works/pi-ai": "*",
+		"@earendil-works/pi-coding-agent": "*",
+		"@earendil-works/pi-tui": "*"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

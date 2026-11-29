@@ -1,0 +1,24 @@
+{
+	"name": "@rakshazi/plan-mode",
+	"version": "0.1.0",
+	"description": "Plan a change, review it, then implement it in a fresh session",
+	"license": "LGPL-3.0-or-later",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/rakshazi/pi-extensions.git",
+		"directory": "extensions/plan-mode"
+	},
+	"keywords": ["pi-package"],
+	"type": "module",
+	"pi": {
+		"extensions": ["./index.ts"]
+	},
+	"files": ["index.ts", "check.ts", "gate.ts", "prompt.md", "template.md", "approved.md", "README.md", "LICENSE"],
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*",
+		"typebox": "*"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

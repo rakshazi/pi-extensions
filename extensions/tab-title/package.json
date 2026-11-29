@@ -1,0 +1,23 @@
+{
+	"name": "@rakshazi/tab-title",
+	"version": "0.1.0",
+	"description": "Show session state in the terminal title",
+	"license": "LGPL-3.0-or-later",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/rakshazi/pi-extensions.git",
+		"directory": "extensions/tab-title"
+	},
+	"keywords": ["pi-package"],
+	"type": "module",
+	"pi": {
+		"extensions": ["./index.ts"]
+	},
+	"files": ["index.ts", "README.md", "LICENSE"],
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

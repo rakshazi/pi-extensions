@@ -4,32 +4,20 @@
 	"description": "Personal extensions for the Pi coding agent",
 	"license": "LGPL-3.0-or-later",
 	"repository": "github:rakshazi/pi-extensions",
-	"keywords": ["pi-package"],
+	"private": true,
 	"type": "module",
-	"pi": {
-		"extensions": [
-			"./comment-gate/index.ts",
-			"./nosleep/index.ts",
-			"./nodion/index.ts",
-			"./phantom-user/index.ts",
-			"./plan-mode/index.ts",
-			"./rulebooks/index.ts",
-			"./schema-trim/index.ts",
-			"./session-title/index.ts",
-			"./simple-exa/index.ts",
-			"./slop-guard/index.ts",
-			"./tab-title/index.ts",
-			"./ttsr/index.ts"
-		]
-	},
-	"dependencies": {
-		"@ast-grep/lang-go": "0.0.6",
-		"@ast-grep/napi": "0.51.3"
-	},
-	"peerDependencies": {
-		"@earendil-works/pi-ai": "*",
-		"@earendil-works/pi-coding-agent": "*",
-		"@earendil-works/pi-tui": "*",
-		"typebox": "*"
-	}
+	"workspaces": [
+		"extensions/comment-gate",
+		"extensions/nodion",
+		"extensions/nosleep",
+		"extensions/phantom-user",
+		"extensions/plan-mode",
+		"extensions/rulebooks",
+		"extensions/schema-trim",
+		"extensions/session-title",
+		"extensions/simple-exa",
+		"extensions/slop-guard",
+		"extensions/tab-title",
+		"extensions/ttsr"
+	]
 }

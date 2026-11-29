@@ -13,11 +13,19 @@ This is what I use daily.
 
 ## Installation
 
-> In case you are brave enough to use as-is
+Install every extension at once from git:
 
 ```bash
 pi install git:github.com/rakshazi/pi-extensions
 ```
+
+Each extension is also its own npm package, installable alone once published:
+
+```bash
+pi install npm:@rakshazi/slop-guard
+```
+
+The package names are `@rakshazi/comment-gate`, `@rakshazi/nodion`, `@rakshazi/nosleep`, `@rakshazi/phantom-user`, `@rakshazi/plan-mode`, `@rakshazi/rulebooks`, `@rakshazi/schema-trim`, `@rakshazi/session-title`, `@rakshazi/simple-exa`, `@rakshazi/slop-guard`, `@rakshazi/tab-title` and `@rakshazi/ttsr`.
 
 ## What's inside?
 
