@@ -32,9 +32,23 @@ Then `/model` and `pi --list-models` show only models whose catalog entry has `c
 
 The value is read when the extension loads, so `/reload` or a new session applies an edit. A `nodion` section that is not an object, or a `coding_plan_only` that is not a boolean, falls back to every model and shows a warning at session start.
 
+## Coding plan usage
+
+The footer shows `5h … · wk … · mo …` only while the active model's provider is `nodion`. The labels are dim, a number turns warning above 70% and error above 90%, a live 0% shows `0%`, a value under 1% shows `<1%`, and an idle 5-hour window shows `-`.
+
+`/nodion` opens a card with the plan name, status, wallet overage, 10-column meters, reset countdowns and local reset times. Press `r` to refresh and `esc` to close.
+
+Data comes from `GET /v1/plan` with the stored key or `NODION_AI_KEY`. The call is free and limited to 60 requests per minute per key.
+
+Refresh runs on session start, on a switch to a Nodion model, after a settled run at most once per 30 seconds, every 5 minutes while a Nodion model is active, and when `r` is pressed.
+
+A `404` with `no_coding_plan` or `coding_plan_ended` clears the footer and shows the message in the card; a `401` clears it; a network or 5xx failure keeps the last good values.
+
+A `providers.nodion.baseUrl` entry in `models.json` also directs the plan request, so the key stays on the configured gateway.
+
 ## Refresh
 
-Interactive startup refreshes the catalog. `/model <term>` refreshes when the term does not match a cached model id, and a plain `/model` opens the picker on the persisted list. There is no refresh command: start a new session to see a newly added model in the plain list.
+Interactive startup refreshes the catalog. `/model <term>` refreshes when the term does not match a cached model id, and a plain `/model` opens the picker on the persisted list. The catalog still has no refresh command: start a new session to see a newly added model in the plain list. `/nodion` refreshes plan usage; the catalog keeps its own refresh path.
 
 ## Behind a gateway
 
