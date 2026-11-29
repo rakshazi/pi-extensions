@@ -1,0 +1,215 @@
+#!/bin/bash
+# publish - publish the extension packages to npm
+#
+# Publishes each workspace under extensions/ as its own package. A version that
+# is already on npm is skipped, so a failed run can be repeated. npm accepts an
+# upload before the registry shows it, so every publish is polled for up to
+# --wait seconds before it counts as failed.
+# The npm token is read from a file or the environment, written into a private
+# temporary npmrc, and never printed or stored in the repository.
+#
+# Usage: ./publish [options] [package ...]
+#        ./publish slop-guard            # one package
+#        ./publish @rakshazi/ttsr nosleep
+#        ./publish --dry-run             # pack and validate, upload nothing
+
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "publish: not inside the pi-extensions repo" >&2; exit 2; }
+
+usage() {
+	cat <<'EOF'
+Usage: ./publish [options] [package ...]
+
+Publishes every workspace under extensions/ to npm, or only the packages named.
+A package may be given as slop-guard or @rakshazi/slop-guard. With no package,
+all twelve are published.
+
+Options:
+  --dry-run          run npm publish --dry-run: pack and validate, upload nothing
+  --skip-tests       do not run node --test first
+  --allow-dirty      publish with uncommitted changes in the working tree
+  --tag <name>       dist-tag to publish under (default: latest)
+  --otp <code>       one-time password for a 2FA-protected account
+  --token-file <f>   read the npm token from f (default: ~/.pi/agent/extensions/.npm-token)
+  --wait <seconds>   wait this long for a published version to show on the registry
+                     (default: 300, 0 disables the wait)
+  -h, --help         show this help
+
+Auth, first match wins:
+  1. an npm token in the environment
+  2. the --token-file argument
+  3. a token file path in the environment
+  4. ~/.pi/agent/extensions/.npm-token
+EOF
+}
+
+DRY_RUN=0
+SKIP_TESTS=0
+ALLOW_DIRTY=0
+TAG=latest
+OTP=""
+WAIT=300
+TOKEN_FILE_ARG=""
+WANTED=()
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--dry-run) DRY_RUN=1 ;;
+		--skip-tests) SKIP_TESTS=1 ;;
+		--allow-dirty) ALLOW_DIRTY=1 ;;
+		--tag) TAG="${2:?publish: --tag needs a value}"; shift ;;
+		--otp) OTP="${2:?publish: --otp needs a value}"; shift ;;
+		--wait) WAIT="${2:?publish: --wait needs a value}"; shift ;;
+		--token-file) TOKEN_FILE_ARG="${2:?publish: --token-file needs a value}"; shift ;;
+		-h|--help) usage; exit 0 ;;
+		-*) echo "publish: unknown option $1" >&2; exit 2 ;;
+		*) WANTED+=("$1") ;;
+	esac
+	shift
+done
+
+mapfile -t ALL < <(node -p 'require("./package.json").workspaces.map((w) => w.replace(/^extensions\//, "")).join("\n")')
+if [ "${#ALL[@]}" -eq 0 ]; then
+	echo "publish: package.json lists no workspaces" >&2
+	exit 2
+fi
+
+TARGETS=()
+for wanted in ${WANTED[@]+"${WANTED[@]}"}; do
+	name="${wanted#@rakshazi/}"
+	found=0
+	for dir in "${ALL[@]}"; do
+		if [ "$dir" = "$name" ]; then found=1; break; fi
+	done
+	if [ "$found" -ne 1 ]; then
+		echo "publish: $wanted is not a workspace under extensions/" >&2
+		exit 2
+	fi
+	TARGETS+=("$name")
+done
+if [ "${#TARGETS[@]}" -eq 0 ]; then
+	TARGETS=("${ALL[@]}")
+fi
+
+if [ -n "${NPM_TOKEN:-}" ]; then
+	TOKEN="$NPM_TOKEN"
+else
+	TOKEN_FILE="${TOKEN_FILE_ARG:-${NPM_TOKEN_FILE:-$HOME/.pi/agent/extensions/.npm-token}}"
+	if [ ! -r "$TOKEN_FILE" ]; then
+		echo "publish: cannot read token file $TOKEN_FILE (use --token-file, NPM_TOKEN_FILE or NPM_TOKEN)" >&2
+		exit 2
+	fi
+	TOKEN="$(tr -d '\r\n' < "$TOKEN_FILE")"
+fi
+if [ -z "$TOKEN" ]; then
+	echo "publish: the npm token is empty" >&2
+	exit 2
+fi
+
+if [ "$ALLOW_DIRTY" -eq 0 ] && [ -n "$(git status --porcelain)" ]; then
+	echo "publish: the working tree has uncommitted changes; commit them or pass --allow-dirty" >&2
+	git status --short >&2
+	exit 1
+fi
+
+WORK="$(mktemp -d)"
+cleanup() { rm -rf "$WORK"; }
+trap cleanup EXIT
+umask 077
+printf '//registry.npmjs.org/:_authToken=%s\n' "$TOKEN" > "$WORK/npmrc"
+
+echo "[*] npm user: $(NPM_CONFIG_USERCONFIG="$WORK/npmrc" npm whoami 2>&1)"
+
+if [ "$SKIP_TESTS" -eq 0 ]; then
+	echo "[*] node --test"
+	if ! node --test > "$WORK/test.log" 2>&1; then
+		grep -E '^(not ok|ℹ (tests|pass|fail))' "$WORK/test.log" | tail -20 >&2
+		echo "publish: tests failed; nothing was published" >&2
+		exit 1
+	fi
+	grep -E '^ℹ (tests|pass|fail)' "$WORK/test.log" | sed 's/^/    /'
+fi
+
+# npm answers a publish before the registry serves the version. Poll for it so a
+# normal processing delay is not reported as a failure.
+wait_for_version() {
+	local name="$1" version="$2" deadline=$((SECONDS + WAIT))
+	while :; do
+		if [ "$(npm view "$name@$version" version 2>/dev/null)" = "$version" ]; then
+			return 0
+		fi
+		[ "$SECONDS" -ge "$deadline" ] && return 1
+		sleep 10
+	done
+}
+
+staged_hint() {
+	local name="$1" version="$2"
+	if npm view "$name" versions --json 2>/dev/null | grep -q '"0\.0\.0-stage"'; then
+		echo "    npm staged $name@$version for approval: approve it from the" >&2
+		echo "    Staged Packages tab on npmjs.com, or find it with `npm stage list`" >&2
+		echo "    and run `npm stage approve <stage-id> --otp <code>`." >&2
+	else
+		echo "    npm holds $name@$version in its write path but never served it." >&2
+		echo "    The registry can lag several minutes: rerun the same command and it" >&2
+		echo "    skips the version once it appears. If it stays absent, bump the" >&2
+		echo "    version in extensions/${name#@rakshazi/}/package.json and run again." >&2
+	fi
+}
+
+PUBLISHED=()
+SKIPPED=()
+FAILED=()
+
+for dir in "${TARGETS[@]}"; do
+	name="@rakshazi/$dir"
+	version="$(node -p "require('./extensions/$dir/package.json').version")"
+
+	on_registry="$(npm view "$name@$version" version 2>/dev/null || true)"
+	if [ "$on_registry" = "$version" ]; then
+		echo "[=] $name@$version is already on npm, skip"
+		SKIPPED+=("$name@$version")
+		continue
+	fi
+
+	args=(publish --workspace "$name" --access public --tag "$TAG")
+	[ "$DRY_RUN" -eq 1 ] && args+=(--dry-run)
+	[ -n "$OTP" ] && args+=(--otp "$OTP")
+
+	uploaded=0
+	if NPM_CONFIG_USERCONFIG="$WORK/npmrc" npm "${args[@]}" > "$WORK/publish-$dir.log" 2>&1; then
+		uploaded=1
+	elif grep -qE 'previously staged version|previously published versions' "$WORK/publish-$dir.log"; then
+		echo "[~] $name@$version is already reserved on npm, checking for it"
+		uploaded=1
+	else
+		echo "[!] failed to publish $name@$version" >&2
+		sed -n '1,40p' "$WORK/publish-$dir.log" >&2
+		FAILED+=("$name@$version")
+		echo "publish: stopped; fix the error above and rerun (published versions are skipped)" >&2
+		break
+	fi
+
+	if [ "$uploaded" -eq 0 ]; then
+		continue
+	fi
+	if [ "$DRY_RUN" -eq 1 ]; then
+		echo "[~] $name@$version packs clean (dry run, nothing uploaded)"
+		SKIPPED+=("$name@$version (dry run)")
+	elif wait_for_version "$name" "$version"; then
+		echo "[+] published $name@$version"
+		PUBLISHED+=("$name@$version")
+	else
+		echo "[!] $name@$version did not appear on npm within ${WAIT}s" >&2
+		staged_hint "$name" "$version"
+		FAILED+=("$name@$version")
+	fi
+done
+
+echo ""
+echo "[*] published ${#PUBLISHED[@]}, skipped ${#SKIPPED[@]}, failed ${#FAILED[@]}"
+for p in ${PUBLISHED[@]+"${PUBLISHED[@]}"}; do echo "    [+] $p"; done
+for p in ${SKIPPED[@]+"${SKIPPED[@]}"}; do echo "    [=] $p"; done
+for p in ${FAILED[@]+"${FAILED[@]}"}; do echo "    [!] $p"; done
+[ "${#FAILED[@]}" -eq 0 ]

@@ -7,6 +7,7 @@ Personal extensions for the Pi coding agent, in TypeScript with no build step: P
 - Test: `cd ~/.pi/agent/extensions/.repo && node --test` # every suite
 - Single test: `cd ~/.pi/agent/extensions/.repo && node --test extensions/ttsr/rules.test.ts` # one file
 - Leak check: `./leak-check` # scans the git index, exits 1 on a hit, and installs the pre-commit hook; run once after cloning
+- Publish: `./publish` # every workspace to npm, skipping versions already on npm; `./publish --help` for one package, `--dry-run`, `--tag`, `--otp`
 - Prerequisites: Node with built-in TypeScript stripping (the suites ran on v24.22.3); the ast-grep packages from `npm install` in the repo root, without which `extensions/ttsr/ast.test.ts` fails at its first assertion
 
 ## Layout

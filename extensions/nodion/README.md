@@ -2,7 +2,7 @@
 
 Install with `pi install npm:@rakshazi/nodion`.
 
-Nodion runs an OpenAI-compatible gateway at `https://api.nodion.ai/v1`. This extension registers it as a Pi provider, fills the catalog from the live model list, and can narrow the picker to the models Nodion marks as coding-plan compatible.
+[Nodion.com](https://app.nodion.com/?ref=5ZBGCPCZ) runs an OpenAI-compatible gateway at `https://api.nodion.ai/v1`. This extension registers it as a Pi provider, fills the catalog from the live model list, and can narrow the picker to the models Nodion marks as coding-plan compatible.
 
 ## Auth
 

@@ -27,6 +27,10 @@ pi install npm:@rakshazi/slop-guard
 
 The package names are `@rakshazi/comment-gate`, `@rakshazi/nodion`, `@rakshazi/nosleep`, `@rakshazi/phantom-user`, `@rakshazi/plan-mode`, `@rakshazi/rulebooks`, `@rakshazi/schema-trim`, `@rakshazi/session-title`, `@rakshazi/simple-exa`, `@rakshazi/slop-guard`, `@rakshazi/tab-title` and `@rakshazi/ttsr`.
 
+## Publishing
+
+Bump the version in `extensions/<name>/package.json`, commit, then run `./publish` from the repo root. Without arguments it publishes every workspace under `@rakshazi`, skips a version npm already has, and runs the tests first; `./publish slop-guard` publishes one, and `./publish --dry-run` shows what would go out. The npm token is read from `~/.pi/agent/extensions/.npm-token`, or from the file named by --token-file, or from a token in the environment.
+
 ## What's inside?
 
 Small stuff:
