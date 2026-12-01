@@ -23,7 +23,7 @@ Usage: ./publish [options] [package ...]
 
 Publishes every workspace under extensions/ to npm, or only the packages named.
 A package may be given as slop-guard or @rakshazi/slop-guard. With no package,
-all twelve are published.
+all thirteen are published.
 
 Options:
   --dry-run          run npm publish --dry-run: pack and validate, upload nothing

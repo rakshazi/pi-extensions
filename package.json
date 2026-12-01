@@ -18,6 +18,7 @@
 		"extensions/simple-exa",
 		"extensions/slop-guard",
 		"extensions/tab-title",
-		"extensions/ttsr"
+		"extensions/ttsr",
+		"extensions/whimsical"
 	]
 }

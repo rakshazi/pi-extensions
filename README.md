@@ -25,7 +25,7 @@ Each extension is also its own npm package, installable alone once published:
 pi install npm:@rakshazi/slop-guard
 ```
 
-The package names are `@rakshazi/comment-gate`, `@rakshazi/nodion`, `@rakshazi/nosleep`, `@rakshazi/phantom-user`, `@rakshazi/plan-mode`, `@rakshazi/rulebooks`, `@rakshazi/schema-trim`, `@rakshazi/session-title`, `@rakshazi/simple-exa`, `@rakshazi/slop-guard`, `@rakshazi/tab-title` and `@rakshazi/ttsr`.
+The package names are `@rakshazi/comment-gate`, `@rakshazi/nodion`, `@rakshazi/nosleep`, `@rakshazi/phantom-user`, `@rakshazi/plan-mode`, `@rakshazi/rulebooks`, `@rakshazi/schema-trim`, `@rakshazi/session-title`, `@rakshazi/simple-exa`, `@rakshazi/slop-guard`, `@rakshazi/tab-title`, `@rakshazi/ttsr` and `@rakshazi/whimsical`.
 
 ## Publishing
 
@@ -42,6 +42,7 @@ Small stuff:
 - slop-guard: ban annoying slop patterns
 - tab-title: nice, state aware, animated terminal tab title
 - simple-exa: just web search and fetch, with protection against injection attacks in untrusted input
+- whimsical: your own working messages, plain or JAPANEESINGU BIIMU
 
 Pretty-specific stuff:
 
