@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { API_KEY_ENV, BASE_URL, fetchCatalog, onlyCodingPlanModels, PROVIDER_ID } from "./catalog.ts";
 import { resolveOptions } from "./options.ts";
+import { withProviderRouting } from "./routing.ts";
 import { PlanPanel } from "./panel.ts";
 import { fetchPlan, NO_KEY_MESSAGE, renderFooter, type PlanView } from "./plan.ts";
 import { createPlanState } from "./plan-state.ts";
@@ -49,7 +50,11 @@ export default function nodion(pi: ExtensionAPI): void {
 	const codingPlanOnly = loaded.options.codingPlanOnly;
 
 	// The factory also runs without a UI, so a broken settings.json is reported at session start.
-	if (loaded.warning) pi.on("session_start", (_event, ctx) => ctx.ui.notify(`nodion: ${loaded.warning}`, "warning"));
+	if (loaded.warnings.length > 0) {
+		pi.on("session_start", (_event, ctx) => {
+			for (const warning of loaded.warnings) ctx.ui.notify(`nodion: ${warning}`, "warning");
+		});
+	}
 
 	pi.registerProvider(
 		createProvider({
@@ -62,7 +67,7 @@ export default function nodion(pi: ExtensionAPI): void {
 			fetchModels: (context): Promise<Model<"openai-completions">[]> =>
 				fetchCatalog({ baseUrl: context.baseUrl, credential: context.credential, signal: context.signal }),
 			filterModels: (models) => (codingPlanOnly ? onlyCodingPlanModels(models) : models),
-			api: openAICompletionsApi(),
+			api: withProviderRouting(openAICompletionsApi(), loaded.options.routing),
 		}),
 	);
 

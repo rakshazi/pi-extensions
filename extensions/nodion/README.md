@@ -34,6 +34,41 @@ Then `/model` and `pi --list-models` show only models whose catalog entry has `c
 
 The value is read when the extension loads, so `/reload` or a new session applies an edit. A `nodion` section that is not an object, or a `coding_plan_only` that is not a boolean, falls back to every model and shows a warning at session start.
 
+## Provider routing
+
+Nodion routes each request dynamically by price, latency and throughput, and normally keeps a session on one provider so its cache stays warm. If a provider has no capacity or is down, Nodion falls back to another and removes the failed provider from rotation until it recovers.
+
+Nodion accepts an optional `provider` object on chat completions. The same keys are optional under `nodion.provider`; an absent block or key leaves the request unchanged.
+
+```json
+"nodion": {
+  "coding_plan_only": true,
+  "provider": {
+    "only": ["provider-id"],
+    "ignore": ["another-provider-id"],
+    "sort": "latency",
+    "allow_fallbacks": false
+  }
+}
+```
+
+- `only`: provider ids to route to. One id with `allow_fallbacks: false` pins requests to that provider; several ids let Nodion choose among them.
+- `ignore`: provider ids to exclude from routing. Both `only` and `ignore` may be set, and Nodion applies both.
+- `allow_fallbacks`: whether Nodion may use a provider outside `only` when the listed ones cannot serve. `false` refuses the fallback; omitting it leaves Nodion's normal fallback on.
+- `sort`: the metric that orders the candidate routes.
+  - `price`: lowest prompt price first; when two routes tie on prompt price, the completion price decides.
+  - `latency`: lowest time to first token.
+  - `throughput`: highest throughput in tokens per second.
+  - `priority`: Nodion's default routing, the same as omitting `sort`.
+
+If `sort` routes tie or lack enough metrics, as a new provider might, Nodion falls back to priority and then current load. Any other `sort` value returns a 400.
+
+`only` and `ignore` entries are trimmed and de-duplicated. Copy the exact ids from Nodion's provider picker: the catalog exposes display names such as `Verda` and `Munito`, but those are not ids, and an unknown id makes every Nodion request fail with `no backend matches the requested provider preferences` until the setting is fixed and the extension reloaded.
+
+`provider: {}`, an empty list, or a knob with a broken value sends no routing key for that knob, and a broken knob is reported at session start while the remaining knobs still apply. The block is read when the extension loads, so `/reload` or a new session applies an edit.
+
+A `providers.nodion.compat.openRouterRouting` block in `models.json` reaches the same request field. When both are configured, `nodion.provider` wins.
+
 ## Coding plan usage
 
 The footer shows `5h … · wk … · mo …` only while the active model's provider is `nodion`. The labels are dim, a number turns warning above 70% and error above 90%, a live 0% shows `0%`, a value under 1% shows `<1%`, and an idle 5-hour window shows `-`.
@@ -59,5 +94,9 @@ A `providers.nodion.baseUrl` entry in `models.json` points both chat requests an
 ## Tests
 
 ```bash
-cd ~/.pi/agent/extensions/nodion && node --test catalog.test.ts options.test.ts
+cd ~/.pi/agent/extensions/nodion && node --test catalog.test.ts options.test.ts routing.test.ts
 ```
+
+## Documentation
+
+[AI API Reference](https://www.nodion.com/en/docs/ai/api/)
