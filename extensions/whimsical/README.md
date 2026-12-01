@@ -12,7 +12,7 @@ Or install the whole set from git: `pi install git:github.com/rakshazi/pi-extens
 
 | Mode | What it does |
 |---|---|
-| `plain` (default) | One of your lines under the spinner, a new one each turn. |
+| `plain` (default) | One of your lines under the spinner, a new one each turn and every 30 seconds while a turn runs long. |
 | `funny` | The same lines in rainbow, with a beam bar, mana bar, kaomoji, Japanese SFX, a one-frame spinner, and a BOOOM card when the run settles. |
 
 `funny` needs the TUI: print, JSON and RPC sessions get no working-message effects.

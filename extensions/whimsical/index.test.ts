@@ -227,6 +227,50 @@ test("session_shutdown clears the widget and stops the timers", async (t) => {
 	assert.equal(h.calls.widget.length, counts.widget);
 });
 
+test("plain mode also changes the message on each turn", async (t) => {
+	const h = setup(t);
+	fs.writeFileSync(h.configFile, JSON.stringify({ mode: "plain", messages: ["alpha", "beta"] }));
+	await h.fire("session_start", { type: "session_start", reason: "startup" });
+	await h.fire("agent_start", { type: "agent_start" });
+
+	const first = h.calls.working.at(-1)?.message;
+	assert.ok(["alpha", "beta"].includes(first ?? ""));
+	await h.fire("turn_start", { type: "turn_start", turnIndex: 0 });
+	assert.equal(h.calls.working.at(-1)?.message, first);
+	await h.fire("turn_start", { type: "turn_start", turnIndex: 1 });
+	const second = h.calls.working.at(-1)?.message;
+	assert.ok(["alpha", "beta"].includes(second ?? ""));
+	assert.notEqual(second, first);
+
+	await h.fire("agent_settled", { type: "agent_settled", aborted: false });
+	await h.fire("session_shutdown", { type: "session_shutdown" });
+});
+
+test("plain mode changes the message every 30 seconds", async (t) => {
+	t.mock.timers.enable({ apis: ["setInterval"] });
+	const h = setup(t);
+	fs.writeFileSync(h.configFile, JSON.stringify({ mode: "plain", messages: ["alpha", "beta"] }));
+	await h.fire("session_start", { type: "session_start", reason: "startup" });
+	await h.fire("agent_start", { type: "agent_start" });
+
+	const first = h.calls.working.at(-1)?.message;
+	assert.ok(["alpha", "beta"].includes(first ?? ""));
+	const before = h.calls.working.length;
+
+	t.mock.timers.tick(29_999);
+	assert.equal(h.calls.working.length, before);
+	t.mock.timers.tick(1);
+	assert.equal(h.calls.working.length, before + 1);
+	const second = h.calls.working.at(-1)?.message;
+	assert.ok(["alpha", "beta"].includes(second ?? ""));
+	assert.notEqual(second, first);
+
+	await h.fire("agent_settled", { type: "agent_settled", aborted: false });
+	const stopped = h.calls.working.length;
+	t.mock.timers.tick(60_000);
+	assert.equal(h.calls.working.length, stopped);
+});
+
 test("a plain-mode run never touches the indicator or widget", async (t) => {
 	const h = setup(t);
 	fs.writeFileSync(h.configFile, JSON.stringify({ mode: "plain", messages: ["alpha", "beta"] }));

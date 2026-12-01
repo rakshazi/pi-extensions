@@ -6,6 +6,7 @@ import { STANDARD_MESSAGES } from "./messages.ts";
 
 const TICK_MS = 100;
 const TICKS_PER_MESSAGE = 36;
+const PLAIN_MESSAGE_MS = 30_000;
 const BURST_MS = 1500;
 const PREVIEW_MS = 4000;
 const WIDGET_KEY = "whimsical";
@@ -79,6 +80,19 @@ function clearPendingPreview(ctx: ExtensionContext): void {
 	ctx.ui.setWidget(WIDGET_KEY, undefined);
 }
 
+function startPlainTicker(ctx: ExtensionContext): void {
+	stopTicker();
+	ticker = setInterval(() => {
+		try {
+			current = pickMessage(pool, current);
+			paint(ctx);
+		} catch {
+			stopTicker();
+		}
+	}, PLAIN_MESSAGE_MS);
+	ticker.unref?.();
+}
+
 function startTicker(ctx: ExtensionContext): void {
 	stopTicker();
 	tick = 0;
@@ -106,7 +120,7 @@ function clearBeam(ctx: ExtensionContext): void {
 
 function applyMode(ctx: ExtensionContext): void {
 	stopTicker();
-	if (!running || pool.length === 0 || mode === "plain") {
+	if (!running || pool.length === 0) {
 		clearBeam(ctx);
 		if (ctx.mode === "tui") {
 			if (running) ctx.ui.setWorkingMessage(current);
@@ -114,7 +128,14 @@ function applyMode(ctx: ExtensionContext): void {
 		}
 		return;
 	}
-	if (ctx.mode === "tui") startTicker(ctx);
+	if (ctx.mode !== "tui") return;
+	if (mode === "plain") {
+		clearBeam(ctx);
+		ctx.ui.setWorkingMessage(current);
+		startPlainTicker(ctx);
+		return;
+	}
+	startTicker(ctx);
 }
 
 function startRun(ctx: ExtensionContext): void {
