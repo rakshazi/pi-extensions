@@ -20,6 +20,14 @@ The catalog is read from `GET /v1/models` at interactive startup and persisted i
 - `max_images` becomes the per-message image limit.
 - Thinking levels come from `reasoning_efforts`. A model that lists no stages keeps `medium` as its model default and offers no other level. A model that lists stages offers `off` only when Nodion accepts `"none"`, since an effort outside the list is rejected.
 
+## Too many image inputs
+
+Nodion can reject a request with `400: ... too many image inputs` once the session holds more images than the model accepts. The run ends with the provider error as usual, and the extension shows a warning: the images read so far will be replaced with placeholder text in model context on the next user message, the prompt cache is broken, and that message replays roughly the estimated post-drop input token count. The warning also points at `/compact` for shrinking the session first.
+
+On the next user message, every image before that message is replaced with `[image omitted: Nodion rejected the session for too many image inputs]`, and a system reminder tells the model that earlier images were dropped, to re-read only the specific file it needs, at most two images in total, and to ask the user when it needs more. Images in the new message are kept. After the first completed turn, the replacement is written to the session as append-only `context_edit` entries, so later requests use it without re-transforming the message list.
+
+The pending drop is stored as a `nodion-image-drop` marker on the branch and restored at session start. A failed or aborted run leaves it pending. A compaction re-evaluates the post-compaction projection: the drop stays pending with a fresh cutoff when image-bearing entries survive, and clears when none remain. Because the edit is append-only, re-reading a file brings that image back, and forking before the drop keeps the original branch; there is no un-drop command.
+
 ## Coding plan only
 
 Add this to the global `settings.json` (`~/.pi/agent/settings.json`):
@@ -94,7 +102,7 @@ A `providers.nodion.baseUrl` entry in `models.json` points both chat requests an
 ## Tests
 
 ```bash
-cd ~/.pi/agent/extensions/nodion && node --test catalog.test.ts options.test.ts routing.test.ts
+cd ~/.pi/agent/extensions/nodion && node --test catalog.test.ts options.test.ts routing.test.ts images.test.ts
 ```
 
 ## Documentation

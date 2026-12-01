@@ -2,8 +2,10 @@
 import { createProvider, envApiKeyAuth, type Model } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
 import {
+	type ContextEditEntryDraft,
 	type ExtensionAPI,
 	type ExtensionContext,
+	estimateTokens,
 	getAgentDir,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
@@ -13,12 +15,26 @@ import { withProviderRouting } from "./routing.ts";
 import { PlanPanel } from "./panel.ts";
 import { fetchPlan, NO_KEY_MESSAGE, renderFooter, type PlanView } from "./plan.ts";
 import { createPlanState } from "./plan-state.ts";
+import {
+	buildImageDrops,
+	compactedDrop,
+	DROP_MARKER,
+	dropAllImages,
+	isTooManyImageInputsError,
+	pendingDropFromBranch,
+	prepareDroppedContext,
+	renderDropWarning,
+	shouldApplyDrop,
+	shouldArmDrop,
+} from "./images.ts";
 
 const STATUS_KEY = "nodion-plan";
 const POLL_INTERVAL_MS = 300_000;
 
 let activeCtx: ExtensionContext | undefined;
 let disposed = false;
+let pendingDrop: { cutoffEntryId: string } | undefined;
+let dropArmed = false;
 
 /** The base URL Pi stamped on a Nodion model, so a models.json gateway override reaches the plan call. */
 function planBaseUrl(ctx: ExtensionContext): string | undefined {
@@ -34,6 +50,18 @@ function paint(ctx: ExtensionContext, provider = ctx.model?.provider): void {
 		return;
 	}
 	ctx.ui.setStatus(STATUS_KEY, renderFooter(plan, { fg: (token, text) => ctx.ui.theme.fg(token, text) }));
+}
+
+function estimateInputTokens(
+	messages: readonly { readonly role?: string; readonly content?: unknown }[],
+	systemPrompt: string,
+): number {
+	let tokens = Math.ceil(systemPrompt.length / 4);
+	for (const message of messages) {
+		if (message.role === "system") continue;
+		tokens += estimateTokens(message as Parameters<typeof estimateTokens>[0]);
+	}
+	return tokens;
 }
 
 const state = createPlanState({
@@ -71,10 +99,24 @@ export default function nodion(pi: ExtensionAPI): void {
 		}),
 	);
 
+	pi.on("context", (event, ctx) => {
+		if (!dropArmed || ctx.model?.provider !== PROVIDER_ID) return;
+		try {
+			const messages = prepareDroppedContext(event.messages);
+			return messages ? { messages: messages as typeof event.messages } : undefined;
+		} catch {
+			return undefined;
+		}
+	});
+
 	pi.on("session_start", (_event, ctx) => {
 		disposed = false;
 		activeCtx = ctx;
 		state.reset();
+		const restored = pendingDropFromBranch(ctx.sessionManager.getBranch());
+		pendingDrop =
+			restored.pending && restored.cutoffEntryId !== undefined ? { cutoffEntryId: restored.cutoffEntryId } : undefined;
+		dropArmed = false;
 		if (!ctx.hasUI) return;
 		paint(ctx);
 		if (ctx.model?.provider !== PROVIDER_ID) return;
@@ -96,6 +138,10 @@ export default function nodion(pi: ExtensionAPI): void {
 
 	pi.on("agent_settled", (_event, ctx) => {
 		activeCtx = ctx;
+		dropArmed = false;
+		const settled = pendingDropFromBranch(ctx.sessionManager.getBranch());
+		pendingDrop =
+			settled.pending && settled.cutoffEntryId !== undefined ? { cutoffEntryId: settled.cutoffEntryId } : undefined;
 		if (!ctx.hasUI || ctx.model?.provider !== PROVIDER_ID) return;
 		void state.load(false);
 	});
@@ -103,8 +149,72 @@ export default function nodion(pi: ExtensionAPI): void {
 	pi.on("session_shutdown", (_event, ctx) => {
 		activeCtx = ctx;
 		disposed = true;
+		pendingDrop = undefined;
+		dropArmed = false;
 		state.dispose();
 		if (ctx.hasUI) ctx.ui.setStatus(STATUS_KEY, undefined);
+	});
+
+	pi.on("before_agent_start", (event, ctx) => {
+		if (shouldArmDrop(pendingDrop, event.messageType, ctx.model?.provider, PROVIDER_ID)) dropArmed = true;
+	});
+
+	pi.on("turn_end", (event, ctx) => {
+		try {
+			if (event.outcome === "error" && event.message.role === "assistant" && isTooManyImageInputsError(event.message, PROVIDER_ID)) {
+				const projection = ctx.sessionManager.buildSessionProjection();
+				const drops = buildImageDrops(projection.entries, event.messageEntryId);
+				if (drops.length === 0) return;
+				const images = drops.reduce((total, drop) => total + drop.images, 0);
+				const afterDrop = dropAllImages(projection.messages) ?? projection.messages;
+				const tokens = estimateInputTokens(afterDrop, ctx.getSystemPrompt());
+				pendingDrop = { cutoffEntryId: event.messageEntryId };
+				dropArmed = false;
+				if (ctx.hasUI) ctx.ui.notify(renderDropWarning(images, tokens), "error");
+				return {
+					entries: [
+						...event.entries,
+						{
+							type: "custom" as const,
+							customType: DROP_MARKER,
+							data: { pending: true, cutoffEntryId: event.messageEntryId },
+						},
+					],
+				};
+			}
+			const pending = pendingDrop;
+			if (shouldApplyDrop(dropArmed, pending, event.outcome) && pending) {
+				const projection = ctx.sessionManager.buildSessionProjection();
+				const drops = buildImageDrops(projection.entries, pending.cutoffEntryId);
+				dropArmed = false;
+				return {
+					entries: [
+						...event.entries,
+						...drops.map((drop) => ({
+							type: "context_edit" as const,
+							targetId: drop.targetId,
+							replacement: drop.replacement as ContextEditEntryDraft["replacement"],
+						})),
+						{ type: "custom" as const, customType: DROP_MARKER, data: { pending: false } },
+					],
+				};
+			}
+		} catch {
+			/* fail open: a broken session projection must not break the turn */
+		}
+	});
+
+	pi.on("session_compact", (_event, ctx) => {
+		if (!pendingDrop) return;
+		const wasArmed = dropArmed;
+		const next = compactedDrop(ctx.sessionManager.buildSessionProjection().entries);
+		pendingDrop = next.pending ? { cutoffEntryId: next.cutoffEntryId } : undefined;
+		dropArmed = next.pending && wasArmed;
+		try {
+			pi.appendEntry(DROP_MARKER, next.pending ? { pending: true, cutoffEntryId: next.cutoffEntryId } : { pending: false });
+		} catch {
+			/* the marker is a convenience; a write failure must not break compaction */
+		}
 	});
 
 	pi.registerCommand("nodion", {
