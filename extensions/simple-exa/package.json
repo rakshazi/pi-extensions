@@ -1,6 +1,6 @@
 {
 	"name": "@rakshazi/simple-exa",
-	"version": "0.1.0",
+	"version": "0.2.1",
 	"description": "Web search and fetch with untrusted-input handling",
 	"license": "LGPL-3.0-or-later",
 	"repository": {
@@ -13,11 +13,30 @@
 	"pi": {
 		"extensions": ["./index.ts"]
 	},
-	"files": ["index.ts", "exa.ts", "README.md", "LICENSE"],
+	"files": [
+		"index.ts",
+		"exa.ts",
+		"fallback/guard.ts",
+		"fallback/text.ts",
+		"fallback/repair.ts",
+		"fallback/site.ts",
+		"fallback/fetch.ts",
+		"fallback/prompt.md",
+		"fallback/turndown-plugin-gfm.d.ts",
+		"README.md",
+		"LICENSE"
+	],
 	"peerDependencies": {
 		"@earendil-works/pi-ai": "*",
 		"@earendil-works/pi-coding-agent": "*",
 		"typebox": "*"
+	},
+	"dependencies": {
+		"@mozilla/readability": "0.6.0",
+		"cheerio": "1.2.0",
+		"linkedom": "0.18.15",
+		"turndown": "7.2.5",
+		"turndown-plugin-gfm": "1.0.2"
 	},
 	"publishConfig": {
 		"access": "public"
