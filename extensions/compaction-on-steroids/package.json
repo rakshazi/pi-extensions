@@ -1,0 +1,36 @@
+{
+	"name": "@rakshazi/compaction-on-steroids",
+	"version": "0.1.0",
+	"description": "Compaction on steroids for Pi: seven-heading checkpoints, sanitization, map-reduce and deterministic fallbacks for small local models.",
+	"license": "LGPL-3.0-or-later",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/rakshazi/pi-extensions.git",
+		"directory": "extensions/compaction-on-steroids"
+	},
+	"keywords": [
+		"pi-package"
+	],
+	"type": "module",
+	"pi": {
+		"extensions": [
+			"./index.ts"
+		]
+	},
+	"files": [
+		"index.ts",
+		"config.ts",
+		"prompt.ts",
+		"runner.ts",
+		"sanitize.ts",
+		"prompts",
+		"README.md",
+		"LICENSE"
+	],
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

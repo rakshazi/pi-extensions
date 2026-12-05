@@ -25,7 +25,7 @@ Each extension is also its own npm package, installable alone once published:
 pi install npm:@rakshazi/slop-guard
 ```
 
-The package names are `@rakshazi/comment-gate`, `@rakshazi/nodion`, `@rakshazi/nosleep`, `@rakshazi/phantom-user`, `@rakshazi/plan-mode`, `@rakshazi/rulebooks`, `@rakshazi/schema-trim`, `@rakshazi/session-title`, `@rakshazi/simple-exa`, `@rakshazi/slop-guard`, `@rakshazi/tab-title`, `@rakshazi/ttsr` and `@rakshazi/whimsical`.
+The package names are `@rakshazi/comment-gate`, `@rakshazi/compaction-on-steroids`, `@rakshazi/nodion`, `@rakshazi/nosleep`, `@rakshazi/phantom-user`, `@rakshazi/plan-mode`, `@rakshazi/rulebooks`, `@rakshazi/schema-trim`, `@rakshazi/session-title`, `@rakshazi/simple-exa`, `@rakshazi/slop-guard`, `@rakshazi/tab-title`, `@rakshazi/ttsr` and `@rakshazi/whimsical`.
 
 ## Publishing
 
@@ -41,12 +41,13 @@ Small stuff:
 - schema-trim: replace bloated tool descriptions with your own
 - slop-guard: ban annoying slop patterns
 - tab-title: nice, state aware, animated terminal tab title
-- simple-exa: just web search and fetch, with protection against injection attacks in untrusted input
+- simple-exa: just web search and fetch, with protection against injection attacks in untrusted input + fallback for things like Reddit
 - whimsical: your own working messages, plain or JAPANEESINGU BIIMU
 
 Pretty-specific stuff:
 
-- session-title: automatically name your session title, calibrated to use with small 1-2b models. Wworks properly even with bare skill invocations and whatnot
+- session-title: automatically name your session title, calibrated to use with small 1-2b models. Works properly even with bare skill invocations and whatnot
+- compaction-on-steroids: replace Pi's built-in compaction and summarization prompts with the ones tuned on small local models, plus allowing to swap model used for compaction. The 600k tokens in the several-days-old session now costs you only electricity when you run a 1.7b model (that works even without GPU) for compaction. Comes with auto-retry and repairs, sanitization, auto-promotion to a different compaction type when needed, batching and rollups, etc. Basically, you get the reliable compaction, and model doesn't matter much anymore.
 
 In-context-learning stuff:
 
