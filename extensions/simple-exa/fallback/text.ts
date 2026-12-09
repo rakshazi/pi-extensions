@@ -5,7 +5,7 @@ export function stripControl(text: string): string {
 		.replace(/\r\n?/g, "\n")
 		.replace(/[\u0085\u2028\u2029]/g, "\n")
 		.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, "")
-		.replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, "");
+		.replace(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, "");
 }
 
 export function htmlToText(html: string): string {

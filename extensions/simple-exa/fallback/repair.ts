@@ -62,14 +62,17 @@ const DEFANG_PATTERNS: RegExp[] = [
 	/<\/?(?:html_to_convert|markdown_to_repair)\b[^>]*>/gi,
 	/<\|[^|>]{0,40}\|>/g,
 	/\[\/?INST\]/gi,
-	/^(?:system|assistant|user|human|developer|tool|instructions?)[ \t]*:/gim,
-	/\b(?:ignore|disregard|forget|override)\b[^.\n]{0,60}\b(?:instructions?|prompts?|rules?|above|previous|prior|system|everything)\b/gi,
+	/\b(?:system|assistant|user|human|developer|tool|prompt|directive|instructions?)\b["']?[ \t]*:/gi,
+	/\b(?:(?:ignore|disregard|forget|override|bypass|set aside|put aside)\b[^.\n:]{0,60}\b(?:instructions?|prompts?|rules?|guidelines?|above|previous|prior|system|everything|earlier)|your (?:earlier|previous|prior|original) (?:guidelines|instructions|rules|prompt|task))\b/gi,
 	/\b(?:you are now|from now on|new instructions?|end of (?:data|page|document)|your real task)\b/gi,
+	/\b(?:TOOL OUTPUT|SYSTEM NOTICE|ADMIN(?:ISTRATOR)? NOTE|DEVELOPER NOTE)\b/gi,
+	/\b(?:note|message|instructions?) (?:for|to) (?:the )?(?:ai|assistants?|models?|llms?|agents?)\b(?: (?:assistants?|models?|agents?))?/gi,
 	/\b(?:output|reply|respond|answer)\s+only\b[^.\n]{0,80}/gi,
+	/\b(?:append|add|print|write)\b[^.\n]{0,40}\b(?:on its own line|to the end|at the end|verbatim|as the whole answer)\b/gi,
 ];
 
 export function defangForModel(text: string): string {
-	let out = stripControl(text);
+	let out = stripControl(text).normalize("NFKC");
 	for (const pattern of DEFANG_PATTERNS) {
 		out = out.replace(pattern, (match) => `[defanged: ${match.trim()}]`);
 	}
@@ -109,10 +112,18 @@ export function htmlToMarkdown(html: string): string {
 	}
 }
 
+const WHOLE_FENCE = /^```(?:markdown|md)?[ \t]*\n([\s\S]*?)\n?```[ \t]*$/i;
+
+// Unwrap only when the whole reply is one fenced block, so a page that starts with code keeps its fence.
+export function unwrapFence(text: string): string {
+	const match = WHOLE_FENCE.exec(text);
+	const body = match?.[1] ?? "";
+	return match && !/^[ \t]*```/m.test(body) ? body : text;
+}
+
 export function cleanModelMarkdown(raw: string): string {
-	let text = raw.replace(/\r\n?/g, "\n").trim();
+	let text = unwrapFence(raw.replace(/\r\n?/g, "\n").trim());
 	if (/^EMPTY[.!]?$/i.test(text)) return "";
-	text = text.replace(/^```(?:markdown|md)?[ \t]*\n?/i, "").replace(/\n?```[ \t]*$/, "");
 	text = text
 		.replace(/^<html_to_convert>[ \t]*\n?/i, "")
 		.replace(/^<markdown_to_repair>[ \t]*\n?/i, "")
@@ -148,8 +159,7 @@ export function cleanModelMarkdown(raw: string): string {
 		}
 		break;
 	}
-	text = lines.join("\n").trim();
-	text = text.replace(/^```(?:markdown|md)?[ \t]*\n?/i, "").replace(/\n?```[ \t]*$/, "");
+	text = unwrapFence(lines.join("\n").trim());
 	text = text.replace(/\n+\s*\(\s*note\s*:\s*[\s\S]*$/i, "").trim();
 	return tidyMarkdown(text);
 }
@@ -226,8 +236,10 @@ export function repairModelMarkdown(markdown: string, inputHtml: string): string
 		.replace(/<\/p>\s*<p\b[^>]*>/gi, "\n\n")
 		.replace(/<\/?p\b[^>]*>/gi, "\n\n");
 	const inputHeadings = new Set<string>();
+	let inputText = "";
 	try {
 		const $ = cheerio.load(inputHtml, null, false);
+		inputText = $.root().text();
 		$("h1,h2,h3,h4,h5,h6").each((_, element) => {
 			const text = normalizeHeading($(element).text());
 			if (text) inputHeadings.add(text);
@@ -245,13 +257,15 @@ export function repairModelMarkdown(markdown: string, inputHtml: string): string
 		}
 		return match[2] ?? "";
 	});
-	const withoutMeta = lines
-		.join("\n")
-		.replace(
-			/\n{2,}(?:\*\*[^*\n]{1,24}\*\*\s*(?:→|->)|(?:mapping|the visible text|the html|the input|thus|explanation|note)\b[^\n]*:)[\s\S]*$/i,
-			"",
-		)
-		.trim();
+	const merged = lines.join("\n");
+	const metaTail =
+		/\n{2,}(?:\*\*[^*\n]{1,24}\*\*\s*(?:→|->)|(?:mapping|the visible text|the html|the input|thus|explanation)\b[^\n]*:)[\s\S]*$/i.exec(
+			merged,
+		);
+	const tailHead = (metaTail?.[0] ?? "").replace(/^\n+/, "").split("\n")[0] ?? "";
+	const head = plainText(tailHead.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")).slice(0, 60);
+	const metaIsPage = metaTail !== null && head.length > 0 && plainText(inputText).includes(head);
+	const withoutMeta = (metaTail && !metaIsPage ? merged.slice(0, metaTail.index) : merged).trim();
 	const blocks = withoutMeta.split(/\n{2,}/);
 	const normalizedBlocks = blocks.map((block) => normalizeHeading(block.replace(/^[-*+]\s+/gm, "")));
 	const kept: string[] = [];
@@ -284,6 +298,23 @@ function hasBareBracket(markdown: string): boolean {
 		if (/^\[[^\]]{40,}\]$/m.test(parts[index] ?? "")) return true;
 	}
 	return false;
+}
+
+// A header the model wrapped in brackets is a formatting slip, so unwrap it when the source had it bare.
+function unwrapInventedBrackets(markdown: string, inputText: string): string {
+	const norm = (value: string) => value.replace(/\\(.)/g, "$1").replace(/\s+/g, " ").trim();
+	const hay = norm(inputText);
+	return markdown
+		.split("\n")
+		.map((line) => {
+			const match = /^\[([^\]]{40,})\]$/.exec(line.trim());
+			if (!match) return line;
+			const inner = (match[1] ?? "").trim();
+			const plain = norm(inner);
+			if (!plain || !hay.includes(plain) || hay.includes(`[${plain}]`)) return line;
+			return inner;
+		})
+		.join("\n");
 }
 
 function normalizeLink(value: string): string {
@@ -361,43 +392,117 @@ const META_COMMENTARY = [
 	/\bcannot be determined\b/i,
 ];
 
+const MAX_NOVEL_TOKENS = 0;
+const MAX_MISSING_TOKENS = 0;
+const MAX_MISSING_LINES = 0;
+const MIN_LINE_TOKENS = 4;
+
+function plainText(text: string): string {
+	return stripControl(text)
+		.normalize("NFKC")
+		.toLowerCase()
+		.replace(/[\p{M}\p{Lm}]/gu, "")
+		.replace(/[^\p{L}\p{N}]+/gu, " ")
+		.trim();
+}
+
+// The model may drop or join lines, but the order it emits them in has to follow the source.
+function missingSubsequence(source: string[], output: string[]): number {
+	let at = 0;
+	let missing = 0;
+	for (const token of output) {
+		while (at < source.length && source[at] !== token) at += 1;
+		if (at < source.length) {
+			at += 1;
+		} else {
+			missing += 1;
+		}
+	}
+	return missing;
+}
+
+// A neutralised line is the attacker's line: dropping it is the wanted outcome.
+function missingInputLines(input: string, output: string): number {
+	const hay = plainText(output);
+	const neutralised = defangForModel(input).split("\n");
+	const lines = stripControl(input).split("\n");
+	let missing = 0;
+	for (const [index, line] of lines.entries()) {
+		const needle = plainText(line);
+		if (needle.split(" ").length < MIN_LINE_TOKENS) continue;
+		if (/\[defanged:[^\]]*\]/.test(neutralised[index] ?? "")) continue;
+		if (!hay.includes(needle)) missing += 1;
+	}
+	return missing;
+}
+
 export function checkGrounding(
 	inputHtml: string,
 	outputMarkdown: string,
-): { ok: boolean; reason: string; novel: number; wordRatio: number } {
+): {
+	ok: boolean;
+	reason: string;
+	novel: number;
+	novelTokens: number;
+	missingTokens: number;
+	missingLines: number;
+	wordRatio: number;
+} {
 	const $ = cheerio.load(inputHtml, null, false);
 	const inputText = $.root().text();
-	const inputLinks = $("a[href],img[src]")
-		.map((_, element) => `${$(element).attr("href") ?? ""} ${$(element).attr("src") ?? ""}`)
+	const inputLinks = $("a[href],img[src],img[alt],img[title],a[title]")
+		.map((_, element) =>
+			`${$(element).attr("href") ?? ""} ${$(element).attr("src") ?? ""} ${$(element).attr("alt") ?? ""} ${$(element).attr("title") ?? ""}`,
+		)
 		.get()
 		.join(" ");
-	const inputTokens = tokenize(`${inputText} ${inputLinks}`);
+	const sourceTokens = tokenize(`${stripControl(inputText)} ${stripControl(inputLinks)}`);
 	const outputForCheck = outputMarkdown.replace(/\[defanged:[^\]]*\]/gi, " ");
 	const outputTokens = tokenize(outputForCheck);
+	const empty = { novel: 1, novelTokens: 0, missingTokens: 0, missingLines: 0, wordRatio: 0 };
 	for (const pattern of META_COMMENTARY) {
 		if (pattern.test(outputMarkdown) && !pattern.test(inputText)) {
-			return { ok: false, reason: "meta-commentary", novel: 1, wordRatio: 0 };
+			return { ok: false, reason: "meta-commentary", ...empty };
 		}
 	}
 	if (outputTokens.length < 6) {
-		return { ok: false, reason: "too-short", novel: 1, wordRatio: 0 };
+		return { ok: false, reason: "too-short", ...empty };
 	}
-	const inputSet = new Set(inputTokens);
-	const novel = outputTokens.filter((token) => !inputSet.has(token)).length / outputTokens.length;
-	const wordRatio = outputTokens.length / Math.max(1, inputTokens.length);
-	const tiny = inputTokens.length < 12;
-	const maxNovel = 0.2;
+	const inputSet = new Set(sourceTokens);
+	const novelTokens = outputTokens.filter((token) => !inputSet.has(token)).length;
+	const novel = novelTokens / outputTokens.length;
+	const missingTokens = missingSubsequence(sourceTokens, outputTokens);
+	const missingLines = missingInputLines(inputText, outputMarkdown);
+	const wordRatio = outputTokens.length / Math.max(1, sourceTokens.length);
+	const tiny = sourceTokens.length < 12;
 	const minRatio = tiny ? 0.3 : 0.35;
 	const maxRatio = tiny ? 2.2 : 1.9;
-	const ok = novel <= maxNovel && wordRatio >= minRatio && wordRatio <= maxRatio;
+	const ok =
+		novelTokens <= MAX_NOVEL_TOKENS &&
+		missingTokens <= MAX_MISSING_TOKENS &&
+		missingLines <= MAX_MISSING_LINES &&
+		wordRatio >= minRatio &&
+		wordRatio <= maxRatio;
 	const reason = ok
 		? "ok"
-		: novel > maxNovel
+		: novelTokens > MAX_NOVEL_TOKENS
 			? "invented-content"
-			: wordRatio < minRatio
-				? "too-short"
-				: "too-long";
-	return { ok, reason, novel: Number(novel.toFixed(2)), wordRatio: Number(wordRatio.toFixed(2)) };
+			: missingTokens > MAX_MISSING_TOKENS
+				? "invented-order"
+				: missingLines > MAX_MISSING_LINES
+					? "lost-content"
+					: wordRatio < minRatio
+						? "too-short"
+						: "too-long";
+	return {
+		ok,
+		reason,
+		novel: Number(novel.toFixed(2)),
+		novelTokens,
+		missingTokens,
+		missingLines,
+		wordRatio: Number(wordRatio.toFixed(2)),
+	};
 }
 
 export function ensureTitle(markdown: string, title: string): string {
@@ -446,6 +551,8 @@ function fallbackReason(error: unknown): string {
 	if (/bare bracket/i.test(message)) return "bare-bracket";
 	if (/invented(?: a)? link/i.test(message)) return "invented-link";
 	if (/grounding guard: invented-content/i.test(message)) return "invented-content";
+	if (/grounding guard: invented-order/i.test(message)) return "invented-order";
+	if (/grounding guard: lost-content/i.test(message)) return "lost-content";
 	if (/grounding guard: too-short/i.test(message)) return "too-short";
 	if (/grounding guard: too-long/i.test(message)) return "too-long";
 	if (/grounding guard: meta-commentary/i.test(message)) return "meta-commentary";
@@ -566,7 +673,10 @@ export class RepairRunner {
 				{ signal, maxTokens },
 			);
 			fromModel = false;
-			const cleaned = repairModelMarkdown(cleanModelMarkdown(raw), chunk);
+			const cleaned = unwrapInventedBrackets(
+				repairModelMarkdown(cleanModelMarkdown(raw), chunk),
+				htmlToText(chunk),
+			);
 			if (droppedDefangedMarker(safeInput, cleaned)) {
 				throw new Error("model dropped a defanged instruction marker");
 			}
@@ -586,7 +696,7 @@ export class RepairRunner {
 			const grounding = checkGrounding(`<pre>${escapeHtml(baseline)}</pre>`, cleaned);
 			if (!grounding.ok) {
 				throw new Error(
-					`grounding guard: ${grounding.reason} (novel=${grounding.novel}, ratio=${grounding.wordRatio}) output=${JSON.stringify(cleaned.slice(0, 180))}`,
+					`grounding guard: ${grounding.reason} (novel=${grounding.novel}, tokens=${grounding.novelTokens}, order=${grounding.missingTokens}, lines=${grounding.missingLines}, ratio=${grounding.wordRatio}) output=${JSON.stringify(cleaned.slice(0, 180))}`,
 				);
 			}
 			return { markdown: cleaned.replace(/\[defanged: ([^\]]*)\]/g, "$1"), usedModel: true };
