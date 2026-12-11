@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { PromptSlot, ThinkingLevel } from "./config.ts";
+import { DEFAULT_MASK_SETTINGS } from "./mask.ts";
 import type { PreparationLike } from "./runner.ts";
 import { type CompactFn, type RunCompactionInput, runCustomCompaction } from "./runner.ts";
 
@@ -51,6 +52,7 @@ function baseInput(overrides: Partial<RunCompactionInput>): RunCompactionInput {
 		thinkingLevel: "low",
 		retry: { enabled: true },
 		prompts: { initial: SLOT },
+		mask: { ...DEFAULT_MASK_SETTINGS, enabled: false },
 		compactFn: async () => RESULT,
 		streamSimple: () => "streamed",
 		warn: () => {},
@@ -509,4 +511,118 @@ test("a failing map-reduce still yields a seven-heading checkpoint", async () =>
 	]) {
 		assert.match(result?.summary ?? "", new RegExp(`^## ${heading}$`, "m"));
 	}
+});
+
+interface SeenMask {
+	messagesToSummarize?: Array<Record<string, unknown>>;
+	turnPrefixMessages?: Array<Record<string, unknown>>;
+}
+
+function bigResult(size: number, toolName = "bash"): Record<string, unknown> {
+	return { role: "toolResult", toolCallId: `c${size}`, toolName, isError: false, content: [{ type: "text", text: "r".repeat(size) }] };
+}
+
+test("masking is on by default and reports what it did once", async () => {
+	const preparation = {
+		messagesToSummarize: [
+			{ role: "user", content: [{ type: "text", text: "fix the build" }] },
+			{ role: "assistant", content: [{ type: "toolCall", id: "c2000", name: "bash", arguments: { command: "npm test" } }] },
+			bigResult(2000),
+			bigResult(900, "web_fetch"),
+		],
+		firstKeptEntryId: "e1",
+		tokensBefore: 5000,
+	};
+	let seen: SeenMask | undefined;
+	const infos: string[] = [];
+	const input = baseInput({
+		preparation,
+		mask: { ...DEFAULT_MASK_SETTINGS, enabled: true },
+		compactFn: async (next) => {
+			seen = next as SeenMask;
+			return RESULT;
+		},
+		info: (message) => infos.push(message),
+	});
+
+	await runCustomCompaction(input);
+
+	assert.ok(seen);
+	const [user, assistant, masked, fetched] = seen.messagesToSummarize ?? [];
+	assert.equal(user, preparation.messagesToSummarize[0]);
+	assert.equal(assistant, preparation.messagesToSummarize[1]);
+	assert.match(String(((masked.content as unknown[])[0] as { text: string }).text), /^r{300}\n\n\[\.\.\. 1700/);
+	assert.deepEqual(fetched.content, preparation.messagesToSummarize[3].content);
+	assert.equal(infos.length, 1);
+	assert.match(infos[0], /masked 1 of 2 tool results/);
+});
+
+test("grounding still sees the unmasked tail of a result", async () => {
+	const tailPath = "/workspace/project/src/deep/file.ts";
+	const body = `${"noise ".repeat(400)}${tailPath}`;
+	const preparation = {
+		messagesToSummarize: [
+			{ role: "user", content: [{ type: "text", text: "read it" }] },
+			{
+				role: "assistant",
+				content: [{ type: "text", text: "checking" }, { type: "toolCall", id: "c1", name: "bash", arguments: { path: tailPath } }],
+			},
+			{ role: "toolResult", toolCallId: "c1", toolName: "bash", isError: false, content: [{ type: "text", text: body }] },
+		],
+		firstKeptEntryId: "e1",
+		tokensBefore: 900,
+	};
+	const summary = `## Objective\n- ship it\n\n## Current state\n- edited \`${tailPath}\`.\n\n## Decisions that bind\n- none\n\n## Open work\n- verify\n\n## Traps\n- none\n\n## Anchors\n- \`${tailPath}\`\n\n## Handoff\n- run the tests`;
+	const input = baseInput({
+		preparation,
+		mask: { ...DEFAULT_MASK_SETTINGS, enabled: true },
+		compactFn: async () => ({ ...RESULT, summary }),
+	});
+
+	const result = await runCustomCompaction(input);
+
+	assert.match(result?.summary ?? "", /workspace\/project\/src\/deep\/file\.ts/);
+	assert.doesNotMatch(result?.summary ?? "", /unverified/);
+});
+
+test("a disabled mask hands the preparation through untouched", async () => {
+	const preparation = { messagesToSummarize: [bigResult(2000)], firstKeptEntryId: "e1" };
+	let seen: unknown;
+	const input = baseInput({
+		preparation,
+		mask: { ...DEFAULT_MASK_SETTINGS, enabled: false },
+		compactFn: async (next) => {
+			seen = next;
+			return RESULT;
+		},
+	});
+
+	await runCustomCompaction(input);
+
+	assert.equal(seen, preparation);
+});
+
+test("masked size decides the map-reduce trigger for a single-turn session", async () => {
+	const turnPrefix = Array.from({ length: 46 }, (_, index) => ({
+		role: "toolResult",
+		toolCallId: `c${index}`,
+		toolName: "bash",
+		isError: false,
+		content: [{ type: "text", text: "z".repeat(3000) }],
+	}));
+	turnPrefix.push({ role: "user", content: [{ type: "text", text: "keep going" }] } as (typeof turnPrefix)[number]);
+	let compactCalled = false;
+	const input = baseInput({
+		preparation: { isSplitTurn: true, messagesToSummarize: [], turnPrefixMessages: turnPrefix },
+		mask: { ...DEFAULT_MASK_SETTINGS, enabled: true },
+		compactFn: async () => {
+			compactCalled = true;
+			return RESULT;
+		},
+		streamSimple: () => reply(GOOD),
+	});
+
+	await runCustomCompaction(input);
+
+	assert.equal(compactCalled, true);
 });

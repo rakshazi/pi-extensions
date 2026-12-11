@@ -1,6 +1,6 @@
 {
 	"name": "@rakshazi/compaction-on-steroids",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Compaction on steroids for Pi: seven-heading checkpoints, sanitization, map-reduce and deterministic fallbacks for small local models.",
 	"license": "LGPL-3.0-or-later",
 	"repository": {
@@ -20,6 +20,7 @@
 	"files": [
 		"index.ts",
 		"config.ts",
+		"mask.ts",
 		"prompt.ts",
 		"runner.ts",
 		"sanitize.ts",

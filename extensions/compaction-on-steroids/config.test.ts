@@ -318,3 +318,78 @@ test("hasTakeover is false when only branchSummary is set", (t) => {
 	assert.equal(config.hasTakeover, false);
 	assert.deepEqual(config.warnings, []);
 });
+
+function maskConfig(settings: unknown) {
+	const { root, agentDir, bundledDir } = makeDirs();
+	const config = loadConfig(settings, agentDir, bundledDir);
+	fs.rmSync(root, { recursive: true, force: true });
+	return config;
+}
+
+test("masking defaults to on when the block is absent", () => {
+	const config = maskConfig({});
+	assert.equal(config.mask.enabled, true);
+	assert.equal(config.mask.headChars, 300);
+	assert.equal(config.mask.keepUnderChars, 500);
+	assert.deepEqual(config.mask.keepTools, ["Agent", "get_subagent_result", "ask_user_question", "web_fetch"]);
+});
+
+test("mask false turns masking off and still counts as a takeover", () => {
+	const config = maskConfig({ compaction: { mask: false } });
+	assert.equal(config.mask.enabled, false);
+	assert.equal(config.hasTakeover, true);
+});
+
+test("mask true keeps the defaults", () => {
+	const config = maskConfig({ compaction: { mask: true } });
+	assert.equal(config.mask.enabled, true);
+	assert.equal(config.mask.headChars, 300);
+});
+
+test("mask numbers are read from settings", () => {
+	const config = maskConfig({ compaction: { mask: { headChars: 800, keepUnderChars: 1200 } } });
+	assert.equal(config.mask.headChars, 800);
+	assert.equal(config.mask.keepUnderChars, 1200);
+	assert.equal(config.warnings.some((w) => w.includes("compaction.mask")), false);
+});
+
+test("alwaysKeepTools adds to the protected list", () => {
+	const config = maskConfig({ compaction: { mask: { alwaysKeepTools: ["mcp_read", "Agent", "  "] } } });
+	assert.deepEqual(config.mask.keepTools, [
+		"Agent",
+		"get_subagent_result",
+		"ask_user_question",
+		"web_fetch",
+		"mcp_read",
+	]);
+});
+
+test("a mask block alone triggers takeover", () => {
+	const config = maskConfig({ compaction: { mask: {} } });
+	assert.equal(config.hasTakeover, true);
+	assert.equal(config.hasAnyPrompt, false);
+});
+
+test("bad mask values warn and fall back", () => {
+	const config = maskConfig({ compaction: { mask: { enabled: "yes", headChars: -5, keepUnderChars: 300, alwaysKeepTools: "nope", extra: 1 } } });
+	assert.equal(config.mask.enabled, true);
+	assert.equal(config.mask.headChars, 300);
+	assert.equal(config.mask.keepUnderChars, 300);
+	assert.deepEqual(config.mask.keepTools, ["Agent", "get_subagent_result", "ask_user_question", "web_fetch"]);
+	assert.ok(config.warnings.some((w) => w.includes('"compaction.mask.enabled"')));
+	assert.ok(config.warnings.some((w) => w.includes('"compaction.mask.headChars"')));
+	assert.ok(config.warnings.some((w) => w.includes('"compaction.mask.alwaysKeepTools"')));
+	assert.ok(config.warnings.some((w) => w.includes("unknown key \"compaction.mask.extra\"")));
+});
+
+test("headChars at or above keepUnderChars warns", () => {
+	const config = maskConfig({ compaction: { mask: { headChars: 600, keepUnderChars: 600 } } });
+	assert.ok(config.warnings.some((w) => w.includes("results stay whole")));
+});
+
+test("a non-object mask block warns and keeps the defaults", () => {
+	const config = maskConfig({ compaction: { mask: "on" } });
+	assert.equal(config.mask.enabled, true);
+	assert.equal(config.mask.headChars, 300);
+	assert.ok(config.warnings.some((w) => w.includes('"compaction.mask" must be an object or false')));
+});

@@ -1,6 +1,7 @@
 import type { CompactionResult } from "@earendil-works/pi-coding-agent";
 
 import type { PromptSet, ThinkingLevel } from "./config.ts";
+import { describeMask, type MaskSettings, maskPreservesNarrative, maskPreparation, maskResultText } from "./mask.ts";
 import { type ContextLike, rewriteSummarizationContext } from "./prompt.ts";
 import {
 	CHECKPOINT_HEADINGS,
@@ -60,9 +61,11 @@ export interface RunCompactionInput {
 	thinkingLevel?: ThinkingLevel;
 	retry?: unknown;
 	prompts: PromptSet;
+	mask: MaskSettings;
 	compactFn: CompactFn;
 	streamSimple: (model: unknown, context: unknown, options: unknown) => unknown;
 	warn: (message: string) => void;
+	info?: (message: string) => void;
 	sessionName?: string;
 }
 
@@ -127,7 +130,7 @@ function messageText(content: unknown): string {
 	return parts.join("");
 }
 
-function serializeMessages(messages: unknown[]): string {
+function serializeMessages(messages: unknown[], mask?: MaskSettings): string {
 	const parts: string[] = [];
 	for (const message of messages) {
 		if (typeof message !== "object" || message === null) continue;
@@ -160,8 +163,12 @@ function serializeMessages(messages: unknown[]): string {
 		} else if (role === "toolResult") {
 			const text = messageText(content);
 			if (!text) continue;
-			const truncated =
+			const capped =
 				text.length <= 2000 ? text : `${text.slice(0, 2000)}\n\n[... ${text.length - 2000} more characters truncated]`;
+			const toolName = "toolName" in message && typeof message.toolName === "string" ? message.toolName : "";
+			const maskedText =
+				mask?.enabled && !mask.keepTools.includes(toolName) ? maskResultText(text, mask) : undefined;
+			const truncated = maskedText !== undefined && maskedText.length < capped.length ? maskedText : capped;
 			parts.push(`[Tool result]: ${truncated}`);
 		}
 	}
@@ -512,6 +519,31 @@ export async function runCustomCompaction(input: RunCompactionInput): Promise<Co
 		(Array.isArray(original.turnPrefixMessages) ? original.turnPrefixMessages.length : 0) > 0;
 	const preparation = promoteTurnPrefix(input.preparation) as PreparationData;
 	let quiet = false;
+	let maskAnnounced = false;
+
+	/** The preparation to send to Pi's summarizer, with tool results masked and narrative proven intact. */
+	const maskForRequest = (source: PreparationLike): PreparationLike => {
+		if (!input.mask.enabled) return source;
+		const masked = maskPreparation(source, input.mask);
+		const intact =
+			maskPreservesNarrative(source.messagesToSummarize, masked.preparation.messagesToSummarize) &&
+			maskPreservesNarrative(source.turnPrefixMessages, masked.preparation.turnPrefixMessages);
+		if (!intact) {
+			if (!maskAnnounced) {
+				input.warn(
+					"compaction-on-steroids: masking would have changed narrative text; sending the unmasked request instead.",
+				);
+				maskAnnounced = true;
+			}
+			return source;
+		}
+		if (!maskAnnounced) {
+			const note = describeMask(masked.stats);
+			if (note && input.info) input.info(`compaction-on-steroids: ${note}.`);
+			maskAnnounced = true;
+		}
+		return masked.preparation;
+	};
 
 	const makeStreamFn = (previousSummary?: string, systemText?: string) => {
 		return async (model: unknown, context: unknown, options: unknown) => {
@@ -589,6 +621,11 @@ export async function runCustomCompaction(input: RunCompactionInput): Promise<Co
 	if (promotedSingleTurn) {
 		const historyMessages = Array.isArray(preparation.messagesToSummarize) ? preparation.messagesToSummarize : [];
 		const historyText = historyMessages.length > 0 ? serializeMessages(historyMessages) : "";
+		const maskedHistory = input.mask.enabled
+			? historyMessages.length > 0
+				? serializeMessages(historyMessages, input.mask)
+				: ""
+			: historyText;
 		const modelId =
 			typeof input.model === "object" &&
 			input.model !== null &&
@@ -598,7 +635,7 @@ export async function runCustomCompaction(input: RunCompactionInput): Promise<Co
 				: undefined;
 		const facts = collectFacts(historyMessages, input.sessionName, modelId);
 		const chunkSystem = input.prompts.system ? guardSystem(input.prompts.system.text, facts.title) : undefined;
-		if (historyText.length > MAP_REDUCE_CHAR_THRESHOLD) {
+		if (maskedHistory.length > MAP_REDUCE_CHAR_THRESHOLD) {
 			const chunks = splitText(serializeNarrative(historyMessages), CHUNK_CHAR_LIMIT);
 			let previous = "";
 			let lastCheckpoint = "";
@@ -657,7 +694,7 @@ export async function runCustomCompaction(input: RunCompactionInput): Promise<Co
 	const prefixPrompt = input.prompts.turnPrefix;
 	const mapReducePrefix = async (): Promise<{ preparation: PreparationLike; usage?: UsageLike } | undefined> => {
 		if (!preparation.isSplitTurn || !prefixPrompt || !Array.isArray(preparation.turnPrefixMessages)) return undefined;
-		const prefixText = serializeMessages(preparation.turnPrefixMessages);
+		const prefixText = serializeMessages(preparation.turnPrefixMessages, input.mask);
 		if (prefixText.length <= PREFIX_MAP_REDUCE_CHAR_THRESHOLD) return undefined;
 		const prefixChunks = splitText(prefixText, CHUNK_CHAR_LIMIT);
 		const prefixSystem = input.prompts.system
@@ -738,7 +775,7 @@ export async function runCustomCompaction(input: RunCompactionInput): Promise<Co
 	};
 	try {
 		const result = await input.compactFn(
-			preparation,
+			maskForRequest(preparation),
 			input.model,
 			input.auth.apiKey,
 			input.auth.headers,
@@ -757,7 +794,7 @@ export async function runCustomCompaction(input: RunCompactionInput): Promise<Co
 			input.warn("compaction-on-steroids: the turn-prefix summary failed; retrying with the map-reduce prefix.");
 			try {
 				const result = await input.compactFn(
-					mapped.preparation,
+					maskForRequest(mapped.preparation),
 					input.model,
 					input.auth.apiKey,
 					input.auth.headers,

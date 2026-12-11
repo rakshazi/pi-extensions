@@ -2,6 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { DEFAULT_MASK_SETTINGS, MASK_KEEP_TOOLS_DEFAULT, type MaskSettings } from "./mask.ts";
+
 export const COMPACTION_PROMPT_KEYS = ["initial", "update", "turnPrefix", "system"] as const;
 export type CompactionPromptKey = (typeof COMPACTION_PROMPT_KEYS)[number];
 export const BRANCH_PROMPT_KEYS = ["summary"] as const;
@@ -41,6 +43,7 @@ export interface ModelSelection {
 export interface LoadedConfig {
 	prompts: PromptSet;
 	model: ModelSelection;
+	mask: MaskSettings;
 	warnings: string[];
 	hasAnyPrompt: boolean;
 	hasTakeover: boolean;
@@ -128,6 +131,64 @@ export function resolvePromptSlot(
 	return { warnings };
 }
 
+export function nonNegativeInt(value: unknown, fallback: number, label: string, warn: (m: string) => void): number {
+	if (value === undefined) return fallback;
+	if (typeof value === "number" && Number.isInteger(value) && value >= 0) return value;
+	warn(`"${label}" must be a non-negative integer; using ${fallback}.`);
+	return fallback;
+}
+
+/** Reads `compaction.mask`; masking is on with defaults unless the block turns it off. */
+export function resolveMask(
+	root: Record<string, unknown>,
+	warn: (message: string) => void,
+): { settings: MaskSettings; configured: boolean } {
+	const settings: MaskSettings = { ...DEFAULT_MASK_SETTINGS, keepTools: [...MASK_KEEP_TOOLS_DEFAULT] };
+	const compaction = root.compaction;
+	if (!isPlainObject(compaction) || compaction.mask === undefined) return { settings, configured: false };
+	const raw = compaction.mask;
+	if (raw === false) return { settings: { ...settings, enabled: false }, configured: true };
+	if (raw === true) return { settings, configured: true };
+	if (!isPlainObject(raw)) {
+		warn('"compaction.mask" must be an object or false; masking runs with the defaults.');
+		return { settings, configured: true };
+	}
+	for (const key of Object.keys(raw)) {
+		if (!["enabled", "headChars", "keepUnderChars", "alwaysKeepTools"].includes(key)) {
+			warn(`unknown key "compaction.mask.${key}"; ignoring it.`);
+		}
+	}
+	if (raw.enabled !== undefined) {
+		if (typeof raw.enabled === "boolean") settings.enabled = raw.enabled;
+		else warn('"compaction.mask.enabled" must be true or false; masking stays on.');
+	}
+	settings.headChars = nonNegativeInt(raw.headChars, settings.headChars, "compaction.mask.headChars", warn);
+	settings.keepUnderChars = nonNegativeInt(
+		raw.keepUnderChars,
+		settings.keepUnderChars,
+		"compaction.mask.keepUnderChars",
+		warn,
+	);
+	if (settings.headChars >= settings.keepUnderChars) {
+		warn(
+			`"compaction.mask.headChars" (${settings.headChars}) is at or above "compaction.mask.keepUnderChars" (${settings.keepUnderChars}); results stay whole.`,
+		);
+	}
+	if (raw.alwaysKeepTools !== undefined) {
+		if (Array.isArray(raw.alwaysKeepTools)) {
+			const names = raw.alwaysKeepTools.filter((value): value is string => typeof value === "string");
+			const extra = names.map((name) => name.trim()).filter((name) => name.length > 0);
+			if (extra.length !== raw.alwaysKeepTools.length) {
+				warn('"compaction.mask.alwaysKeepTools" holds non-string entries; only the string names are used.');
+			}
+			settings.keepTools = [...new Set([...MASK_KEEP_TOOLS_DEFAULT, ...extra])];
+		} else {
+			warn('"compaction.mask.alwaysKeepTools" must be an array of tool names; using the built-in list.');
+		}
+	}
+	return { settings, configured: true };
+}
+
 export function loadConfig(settings: unknown, agentDir: string, bundledDir: string): LoadedConfig {
 	const warnings: string[] = [];
 	const warn = (message: string) => {
@@ -136,7 +197,7 @@ export function loadConfig(settings: unknown, agentDir: string, bundledDir: stri
 	const root = isPlainObject(settings) ? settings : {};
 	const prompts: PromptSet = {};
 	const model: ModelSelection = {};
-
+	const mask = resolveMask(root, warn);
 	if (root.compactionModel !== undefined && root.compactionModel !== false) {
 		warn('"compactionModel" is ignored; move model and thinkingLevel under "compaction".');
 	}
@@ -209,10 +270,16 @@ export function loadConfig(settings: unknown, agentDir: string, bundledDir: stri
 		prompts.initial || prompts.update || prompts.turnPrefix || prompts.system || prompts.branchSummary,
 	);
 	const hasTakeover = Boolean(
-		prompts.initial || prompts.update || prompts.turnPrefix || prompts.system || model.model || model.thinkingLevel,
+		prompts.initial ||
+			prompts.update ||
+			prompts.turnPrefix ||
+			prompts.system ||
+			model.model ||
+			model.thinkingLevel ||
+			mask.configured,
 	);
 
 	if (!hasAnyPrompt) warn("no custom prompts configured and no bundled prompts found; using Pi's built-in prompts.");
 
-	return { prompts, model, warnings, hasAnyPrompt, hasTakeover };
+	return { prompts, model, mask: mask.settings, warnings, hasAnyPrompt, hasTakeover };
 }

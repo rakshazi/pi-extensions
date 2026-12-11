@@ -17,6 +17,12 @@ Or install the whole set from git: `pi install git:github.com/rakshazi/pi-extens
   "compaction": {
     "model": "llama-swap/lfm3-1.7b",
     "thinkingLevel": "off",
+    "mask": {
+      "enabled": true,
+      "headChars": 300,
+      "keepUnderChars": 500,
+      "alwaysKeepTools": ["mcp_server"]
+    },
     "prompts": {
       "initial": "~/.pi/agent/prompts/compaction-initial.md",
       "update": "~/.pi/agent/prompts/compaction-update.md",
@@ -32,7 +38,25 @@ Or install the whole set from git: `pi install git:github.com/rakshazi/pi-extens
 }
 ```
 
-The five prompt keys are `compaction.prompts.initial`, `compaction.prompts.update`, `compaction.prompts.turnPrefix`, `compaction.prompts.system` and `branchSummary.prompts.summary`.
+The five prompt keys are `compaction.prompts.initial`, `compaction.prompts.update`, `compaction.prompts.turnPrefix`, `compaction.prompts.system` and `branchSummary.prompts.summary`. The masking keys are `compaction.mask.enabled`, `compaction.mask.headChars`, `compaction.mask.keepUnderChars` and `compaction.mask.alwaysKeepTools`.
+
+## Tool-result masking
+
+Tool results are 93% to 97% of the characters in a real compaction span, and Pi's own summarizer request already caps each one at 2000 characters. Masking tightens that cap on the messages the summarizer reads: a large result becomes its head plus a note saying how much was left out.
+
+The summarizer keeps every user message, every assistant text and every tool call with its arguments, byte for byte. Only `[Tool result]` bodies shrink. Results of `Agent`, `get_subagent_result`, `ask_user_question` and `web_fetch` stay whole, because re-running them costs a subagent run, a network call or a conversation with the user. Results of 500 characters or less stay whole, since a head plus a note would cost more than it saves.
+
+```json
+{ "compaction": { "mask": { "enabled": true, "headChars": 300, "keepUnderChars": 500 } } }
+```
+
+`alwaysKeepTools` adds more tool names to the protected list; the four above are always protected. `"mask": false` turns masking off. Masking is on by default.
+
+Before any masked request leaves the extension, `maskPreservesNarrative` compares the masked messages against the originals and refuses to send the masked copy when a user message, an assistant text, a tool call name or a tool call argument changed. A failure there falls back to the unmasked request and shows a warning.
+
+Every compaction that masks something announces it in the UI, for example `masked 80 of 168 tool results; result text 389933 to 37178 chars (-90%)`. Nothing about this runs silently.
+
+Measured on real compaction spans, 30 runs against `lfm3-1.7b` with the bundled prompts: the summarizer request dropped by 21%, 39% and 31% of its tokens (the 75k span became 46k), median compaction latency fell from 70s to 29s, and the share of checkpoint claims with no source in the conversation stayed flat (1.6% masked against 2.3% unmasked, out of 693 and 639 claims). In the chained two-compaction runs, masked checkpoints carried 0.2 duplicate lines per run against 2.4 without masking.
 
 ## Resolution order
 
@@ -86,7 +110,7 @@ Built and verified with the [model-lab methodology](https://rakshazi.me/blog/mod
 
 ## Takeover
 
-The extension takes over compaction when a slot exists for `initial`, `update`, `turnPrefix` or `system`, or when `compaction.model` or `compaction.thinkingLevel` is set. A bundled slot counts. `branchSummary` alone does not take over compaction; the tree hook handles it.
+The extension takes over compaction when a slot exists for `initial`, `update`, `turnPrefix` or `system`, or when `compaction.model`, `compaction.thinkingLevel` or `compaction.mask` is set. A bundled slot counts. `branchSummary` alone does not take over compaction; the tree hook handles it.
 
 ## Load order
 
@@ -95,7 +119,7 @@ As a local extension under `~/.pi/agent/extensions` it loads after npm packages.
 ## Tests
 
 ```bash
-node --test extensions/compaction-on-steroids/config.test.ts extensions/compaction-on-steroids/prompt.test.ts extensions/compaction-on-steroids/runner.test.ts extensions/compaction-on-steroids/sanitize.test.ts
+node --test extensions/compaction-on-steroids/config.test.ts extensions/compaction-on-steroids/mask.test.ts extensions/compaction-on-steroids/prompt.test.ts extensions/compaction-on-steroids/runner.test.ts extensions/compaction-on-steroids/sanitize.test.ts
 ```
 
 ## License

@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 
 import { type LoadedConfig, loadConfig, type ThinkingLevel } from "./config.ts";
+import { DEFAULT_MASK_SETTINGS } from "./mask.ts";
 import { type ContextLike, replaceLeadingSystemMessage } from "./prompt.ts";
 import { type CompactFn, type RunnerAuth, runCustomCompaction } from "./runner.ts";
 
@@ -37,6 +38,7 @@ function reload(ctx: ExtensionContext): LoadedConfig {
 		return {
 			prompts: {},
 			model: {},
+			mask: DEFAULT_MASK_SETTINGS,
 			warnings: [`compaction-on-steroids: could not read settings.json (${message}); using Pi's built-in prompts.`],
 			hasAnyPrompt: false,
 			hasTakeover: false,
@@ -151,10 +153,12 @@ export default function compactionPrompts(pi: ExtensionAPI): void {
 			thinkingLevel: selected.thinkingLevel,
 			retry: retryPolicy(ctx),
 			prompts: config.prompts,
+			mask: config.mask,
 			compactFn: compact as CompactFn,
 			streamSimple: (model, context, options) =>
 				ctx.modelRegistry.streamSimple(model as never, context as never, options as never),
 			warn: (message) => notify(ctx, message, "warning"),
+			info: (message) => notify(ctx, message, "info"),
 			sessionName: ctx.sessionManager.getSessionName(),
 		});
 		return result ? { compaction: result } : undefined;
