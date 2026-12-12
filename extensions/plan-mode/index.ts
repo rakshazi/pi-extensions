@@ -3,8 +3,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { checkPlan, startPlan } from "./check.ts";
+import { resolvePlanConfig, type PlanConfig } from "./config.ts";
 import { bashBlockReason, resolvePlanTarget } from "./gate.ts";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -17,7 +19,7 @@ const VERDICT = /^[#*`\s]*Verdict:\s*(.+?)[*`\s]*$/im;
 const TITLE_KEY = Symbol.for("plan-mode/implement-title");
 const handoff = globalThis as unknown as Record<symbol, string | undefined>;
 
-const AFTER_REVIEW = `For each finding, read the file:line it cites. Where the reviewer is right, change the plan with edit. Where the code refutes the finding, leave the plan as it is.
+const AFTER_REVIEW = `For each finding in every review, read the file:line it cites. Where the reviewer is right, change the plan with edit. Where the code refutes the finding, leave the plan as it is.
 A P0 saying the change should not be built: NEVER decide it yourself. Call ask_user_question, quote the finding, and offer three options: rework the plan as the finding says, keep the plan as it is, drop the plan. Then do what the user picked. On "drop the plan", stop and make no further tool calls.
 When ask_user_question is absent from your tools, keep the plan as it is: the user sees the verdict in the approval dialog.
 Then call plan_submit again. It shows the plan to the user.`;
@@ -41,6 +43,26 @@ type LooseMessage = { role: string; content?: Content; customType?: string; time
 
 function text(t: string, isError = false) {
 	return { content: [{ type: "text" as const, text: t }], details: {}, isError };
+}
+
+interface PlanReviewRun {
+	name: string;
+	id?: string;
+	failed: boolean;
+	body: string;
+}
+
+function toolText(content: ReadonlyArray<{ type: string; text?: string }>): string {
+	return content
+		.filter((block) => block.type === "text")
+		.map((block) => block.text ?? "")
+		.join("\n");
+}
+
+function reviewSections(runs: PlanReviewRun[]): string {
+	return runs
+		.map((run) => `## ${run.name}\n\n${run.body.trim() || (run.failed ? "Review failed." : "Review interrupted.")}`)
+		.join("\n\n");
 }
 
 function today(): string {
@@ -143,7 +165,8 @@ export default function planMode(pi: ExtensionAPI) {
 			const root = git.code === 0 ? git.stdout.trim() : ctx.cwd;
 			let started: { path: string; existing: boolean };
 			try {
-				started = startPlan(params.slug, PLAN_DIR, root, template, today());
+				const config = resolvePlanConfig(SettingsManager.create(ctx.cwd, getAgentDir()).getGlobalSettings());
+				started = startPlan(params.slug, PLAN_DIR, root, template, today(), config.implementationReviewers);
 			} catch (err) {
 				return text(err instanceof Error ? err.message : String(err), true);
 			}
@@ -152,7 +175,7 @@ export default function planMode(pi: ExtensionAPI) {
 			return text(
 				started.existing
 					? `EXISTING plan file: ${started.path}. Read it before you edit it.`
-					: `NEW plan file: ${started.path}. It holds five sections, still unwritten.`,
+					: `NEW plan file: ${started.path}. It holds seven sections, still unwritten.`,
 			);
 		},
 	});
@@ -201,7 +224,7 @@ export default function planMode(pi: ExtensionAPI) {
 		name: "plan_submit",
 		label: "Plan submit",
 		description:
-			"Check the plan file. The first passing check runs plan-reviewer and returns its findings; the next call shows the plan to the user for approval.",
+			"Check the plan file. The first passing check runs every configured plan reviewer in parallel and returns their findings; the next call shows the plan to the user for approval.",
 		parameters: Type.Object({}),
 		defaultActive: false,
 		// Two plan_submit calls in one batch must not review or open the dialog side by side.
@@ -213,37 +236,77 @@ export default function planMode(pi: ExtensionAPI) {
 			if (!planPath) return text("Call plan_start with a slug first.", true);
 			if (!fs.existsSync(planPath)) return text(`No plan file at ${planPath}. Call plan_start again.`, true);
 			const root = state.root ?? ctx.cwd;
-			const result = checkPlan(fs.readFileSync(planPath, "utf8"), root);
+			let config: PlanConfig;
+			try {
+				config = resolvePlanConfig(SettingsManager.create(ctx.cwd, getAgentDir()).getGlobalSettings());
+			} catch (err) {
+				return text(err instanceof Error ? err.message : String(err), true);
+			}
+			const result = checkPlan(
+				fs.readFileSync(planPath, "utf8"),
+				root,
+				config.implementationReviewers.map((r) => r.name),
+			);
 			if (result.fails.length > 0) {
 				const fix = `FAIL: ${result.fails.length} problems. Fix each one with edit, then call plan_submit again.`;
 				return text([...result.fails, ...result.notes, fix].join("\n"));
 			}
 			if (!state.reviewed) {
-				const out = await ctx.executeTool("Agent", {
-					subagent_type: "plan-reviewer",
-					description: "Review the plan",
-					prompt: `The plan under review is the file ${planPath}. Read that file first: its text is the plan. The code it describes is in ${root}.`,
-					run_in_background: false,
-				});
-				const body = out.result.content
-					.filter((block) => block.type === "text")
-					.map((block) => (block as { text: string }).text)
-					.join("\n");
-				// Esc mid-review: leave reviewed false so the next plan_submit reviews again.
-				if (signal?.aborted) return text(body || "Review interrupted.", true);
-				state.reviewed = true;
-				if (!out.isError) {
-					state.verdict = body.match(VERDICT)?.[1] ?? "no verdict line";
+				if (config.reviewers.length === 0) {
+					state.reviewed = true;
+					state.verdict = "skipped, none configured";
 					persist();
-					return text(`${body}\n\n${AFTER_REVIEW}`);
-				}
-				if (ctx.tools.some((tool) => tool.name === "Agent")) {
-					state.verdict = "failed";
+				} else if (!ctx.tools.some((tool) => tool.name === "Agent")) {
+					state.reviewed = true;
+					state.verdict = "skipped, no Agent tool";
 					persist();
-					return text(`${body}\nCall plan_submit again: the plan goes to the user marked as unreviewed.`);
+				} else if (!ctx.tools.some((tool) => tool.name === "get_subagent_result")) {
+					state.reviewed = true;
+					state.verdict = "skipped, no get_subagent_result tool";
+					persist();
+				} else {
+					const runs: PlanReviewRun[] = [];
+					for (const name of config.reviewers) {
+						const out = await ctx.executeTool("Agent", {
+							subagent_type: name,
+							description: "Review the plan",
+							prompt: `The plan under review is the file ${planPath}. Read that file first: its text is the plan. The code it describes is in ${root}.`,
+							run_in_background: true,
+						});
+						const reply = toolText(out.result.content);
+						const id = reply.match(/^Agent ID: (\S+)$/m)?.[1];
+						if (out.isError || !id || reply.startsWith("Note: Unknown agent type ")) {
+							runs.push({ name, failed: true, body: reply });
+						} else {
+							runs.push({ name, id, failed: false, body: "" });
+						}
+					}
+					// Esc mid-review: leave reviewed false so the next plan_submit reviews again.
+					if (signal?.aborted) return text(reviewSections(runs) || "Review interrupted.", true);
+					for (const run of runs) {
+						if (!run.id || run.failed) continue;
+						const out = await ctx.executeTool("get_subagent_result", { agent_id: run.id, wait: true });
+						const body = toolText(out.result.content);
+						run.body = body;
+						if (
+							out.isError ||
+							body.trimStart().startsWith("Agent not found:") ||
+							/^Type: .*\| Status: (error|stopped|aborted)\b/m.test(body)
+						) {
+							run.failed = true;
+						}
+					}
+					if (signal?.aborted) return text(reviewSections(runs) || "Review interrupted.", true);
+					state.reviewed = true;
+					state.verdict = runs
+						.map((run) => `${run.name}: ${run.failed ? "failed" : (run.body.match(VERDICT)?.[1] ?? "no verdict line")}`)
+						.join(" | ");
+					persist();
+					const failedAll = runs.every((run) => run.failed);
+					return text(
+						`${reviewSections(runs)}\n\n${failedAll ? "Call plan_submit again: the plan goes to the user marked as unreviewed." : AFTER_REVIEW}`,
+					);
 				}
-				state.verdict = "skipped, no Agent tool";
-				persist();
 			}
 			if (!ctx.hasUI) return { ...text(`Plan ready: ${planPath}\nReview: ${state.verdict}`), terminate: true };
 			return approval(ctx, planPath, result.notes.length);

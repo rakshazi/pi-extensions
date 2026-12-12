@@ -2,7 +2,7 @@
 
 Install with `pi install npm:@rakshazi/plan-mode`.
 
-The harness runs the planning procedure and the model fills in the plan. `/plan` locks the session to read-only work and one writable file, the plan. `plan_submit` checks the plan's structure, has `plan-reviewer` attack it, and then shows it to the user for approval. An approved plan is pasted whole into a new session, which implements it with full write access.
+The harness runs the planning procedure and the model fills in the plan. `/plan` locks the session to read-only work and one writable file, the plan. `plan_submit` checks the plan's structure, has the configured plan reviewers attack it, and then shows it to the user for approval. An approved plan is pasted whole into a new session, which implements it with full write access.
 
 ## Using it
 
@@ -16,18 +16,40 @@ The harness runs the planning procedure and the model fills in the plan. `/plan`
 
 Plans live in `~/.pi/plans/<date>-<slug>.md` (`$PLAN_DIR` overrides the directory). A slug that already has a file reopens it.
 
+## Settings
+
+The optional `plan` object in `~/.pi/agent/settings.json`:
+
+```json
+"plan": {
+  "plan_reviewers": ["plan-reviewer", "plan-reviewer-alt"],
+  "imp_reviewers": {
+    "reviewer": "Always. Any change that touches code.",
+    "security-reviewer": "Add when the plan touches network boundaries, money, sign-in, untrusted input or identity.",
+    "ui-reviewer": "Add when the planned changes include UI or UX work."
+  }
+}
+```
+
+- Both keys are optional.
+- `plan_reviewers` defaults to `["plan-reviewer"]`; `imp_reviewers` defaults to the `reviewer` and `security-reviewer` entries above.
+- An empty `plan_reviewers` skips plan review.
+- Each `imp_reviewers` entry renders into the plan's Review section, with its description in the comment the planner replaces.
+- Every configured name must match an agent file.
+
 ## Requirements
 
-Two tools come from other Pi packages. Both are optional, and plan mode degrades without them:
+Three tools come from other Pi packages. All are optional, and plan mode degrades without them:
 
 | Tool | Package | Without it |
 |---|---|---|
 | `Agent` | `npm:@tintinweb/pi-subagents` | No review runs. The approval dialog shows `Review: skipped, no Agent tool`. |
+| `get_subagent_result` | `npm:@tintinweb/pi-subagents` | Plan review is skipped and the dialog reads `skipped, no get_subagent_result tool`. |
 | `ask_user_question` | `npm:@juicesharp/rpiv-ask-user-question` | The model takes its recommended option and records it under Assumptions. A "do not build" finding leaves the plan as it is, and the user sees the verdict in the dialog. |
 
-The review also needs three agent definitions, which this repository does not ship. The pi-subagents README says where they live.
+The review needs the agent definitions named in your settings, which this repository does not ship. The pi-subagents README says where they live.
 
-- `plan-reviewer` reviews the plan. Its reply needs a line starting `Verdict:`, which the dialog title quotes; without one the title reads `Review: no verdict line`. A call that fails, a missing definition included, shows as `Review: failed`.
+- `plan-reviewer` and `plan-reviewer-alt` review the plan. Both need a line starting `Verdict:`, parsed the same way: the dialog title quotes it after the agent name, and a reply without one is `no verdict line` for that agent. A call that fails, a missing definition included, shows as `failed`.
 - `reviewer` and `security-reviewer` review the finished change. The plan template tells the implementing session to call them.
 
 ## What the model gets
@@ -37,7 +59,7 @@ Two tools, active only in plan mode:
 | Tool | Does |
 |---|---|
 | `plan_start {slug}` | Creates the plan file from `template.md`, or reopens the existing one for that slug. That file becomes the only writable path. |
-| `plan_submit` | Runs the checker. With failures it returns them. The first passing call runs `plan-reviewer` in the foreground and returns its findings. The next one opens the approval dialog. |
+| `plan_submit` | Runs the checker. With failures it returns them. The first passing call runs every configured plan reviewer in parallel in the background, gathers each result, and returns the findings. The next one opens the approval dialog, whose title lists each verdict. |
 
 While plan mode is on:
 
@@ -71,6 +93,8 @@ The implementing session follows the plan for what to build and the house rules 
 | `index.ts` | State, tools, commands, hooks, the dialog and the session handoff |
 | `gate.ts` | Bash blocklist and plan-path resolution; pure, `node:` imports only |
 | `check.ts` | Plan file creation and the plan checker; pure, `node:` imports only |
+| `config.ts` | Settings resolution and defaults; pure, `node:` imports only |
+| `config.test.ts` | `node:test` suite |
 | `gate.test.ts`, `check.test.ts` | `node:test` suites |
 | `template.md` | The plan skeleton |
 | `prompt.md` | Plan-mode instructions for the model |
@@ -90,7 +114,7 @@ Exactly-once guards: `plan_submit` runs sequentially within a tool batch. Once a
 cd ~/.pi/agent/extensions/plan-mode && node --test
 ```
 
-The suites cover `gate.ts` and `check.ts` on plain Node. `index.ts` imports pi packages, which a plain Node run does not have. It is covered by a headless run: `pi -p` started with `--plan`, ending in `Plan ready` with a real verdict. The dialog, editor and new-session paths need the TUI.
+The suites cover `gate.ts`, `check.ts` and `config.ts` on plain Node. `index.ts` imports pi packages, which a plain Node run does not have. It is covered by a headless run: `pi -p` started with `--plan`, ending in `Plan ready` with a real verdict. The dialog, editor and new-session paths need the TUI.
 
 ## Limits
 
@@ -99,3 +123,4 @@ The suites cover `gate.ts` and `check.ts` on plain Node. `index.ts` imports pi p
 - ttsr reminders ride on `write` and `edit` results, and plan mode writes one Markdown file, so the planner rarely sees them. The rule-wins sentence above is what reconciles a plan with them at implementation time.
 - `Open plan in editor` writes the edited text without re-running the checker or the reviewer.
 - After `Save plan and exit`, the path survives only in the transcript; `ls -t ~/.pi/plans | head -1` finds it.
+- A reviewer that fails is named `failed` in the dialog title and its result is left unreviewed; without `get_subagent_result` no review runs.

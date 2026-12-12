@@ -9,4 +9,6 @@ The plan decides what to build. The house rules decide how the code is written: 
 {{PLAN}}
 </plan>
 
+End your final message with the checks table: one row per Verification command and per reviewer call, `| Check | Command | Result |`. A check that did not run is `skipped: <reason>`; write `passed` only for a check that ran and passed.
+
 When the plan text above is lost and the file cannot be read, report the exact path and the error. NEVER guess a step.

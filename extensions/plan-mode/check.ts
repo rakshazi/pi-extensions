@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { ImplementationReviewer } from "./config.ts";
 
 // Plan file creation and the plan checker; check.test.ts pins the rule order and every message.
 
@@ -13,14 +14,37 @@ type PlanRecord =
 	| { kind: "F"; line: number; msg: string }
 	| { kind: "S"; step: number; line: number }
 	| { kind: "C"; line: number; step: number; tok: string; isNew: boolean }
+	| { kind: "B"; line: number; action: string; path: string; isNew: boolean }
 	| { kind: "U"; line: number; text: string };
 
-const SECTIONS = ["Context", "Approach", "Verification", "Review", "Assumptions"];
+const SECTIONS = ["Context", "Verified facts", "Blast radius", "Approach", "Verification", "Review", "Assumptions"];
+const BLAST_ACTIONS: Record<string, boolean> = {
+	Add: true,
+	Modify: true,
+	Delete: true,
+	Test: true,
+	Docs: true,
+	Regen: true,
+};
 const RISKY =
 	/(^|[^a-z])(auth([^o]|$)|login|passw|token|secret|credential|oidc|oauth|sso|jwt|cookie|session|webhook|payment|checkout|refund|billing|endpoint|handler|route|upload|user input|request body|query param|sql|permission)/;
 const CONVERSATION =
 	/as discussed|as agreed|we discussed|we agreed|(option|approach) (we|you) chose|as you said|as mentioned (earlier|above|before)|per our (conversation|discussion)|in (this|the|our) conversation/;
 const CITATION = /^[A-Za-z0-9_.@+/-]+(:[0-9]+(-[0-9]+)?)?$/;
+
+function pushCitations(records: PlanRecord[], line: string, nr: number, step: number): void {
+	for (const m of line.matchAll(/`([^`]+)`/g)) {
+		const tok = m[1];
+		if (!CITATION.test(tok)) continue;
+		const after = line.slice((m.index ?? 0) + m[0].length);
+		records.push({ kind: "C", line: nr, step, tok, isNew: after.startsWith(" (new)") });
+	}
+}
+
+export function renderReviewers(reviewers: ImplementationReviewer[]): string {
+	if (reviewers.length === 0) return "No implementation reviewers are configured in `plan.imp_reviewers`.";
+	return reviewers.map((r) => `- \`${r.name}\`: replace this answer with yes, or no and the reason. ${r.description}`).join("\n");
+}
 
 export function startPlan(
 	slug: string,
@@ -28,6 +52,7 @@ export function startPlan(
 	root: string,
 	template: string,
 	today: string,
+	reviewers: ImplementationReviewer[],
 ): { path: string; existing: boolean } {
 	if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length > 48) {
 		throw new Error(`bad slug '${slug}'. Use 2 to 5 lowercase words joined by hyphens, then call plan_start again.`);
@@ -42,12 +67,13 @@ export function startPlan(
 		.replace(/\n+$/, "")
 		.replaceAll("@SLUG@", () => slug)
 		.replaceAll("@WORKDIR@", () => root)
-		.replaceAll("@PLAN@", () => plan);
+		.replaceAll("@PLAN@", () => plan)
+		.replaceAll("@REVIEWERS@", () => renderReviewers(reviewers));
 	fs.writeFileSync(plan, `${body}\n`);
 	return { path: plan, existing: false };
 }
 
-function scan(planText: string): { records: PlanRecord[]; steps: number } {
+function scan(planText: string, reviewers: string[]): { records: PlanRecord[]; steps: number } {
 	const lines = planText.split("\n");
 	if (lines[lines.length - 1] === "") lines.pop();
 	const records: PlanRecord[] = [];
@@ -61,11 +87,13 @@ function scan(planText: string): { records: PlanRecord[]; steps: number } {
 	let nsteps = 0;
 	let blocks = 0;
 	let expects = 0;
+	let blastRows = 0;
 	let riskline = 0;
 	let riskword = "";
-	let general = false;
-	let secline = 0;
-	let secno = false;
+	let codeRows = 0;
+	let reviewerNo = 0;
+	const answered = new Map<string, number>();
+	let securityNo = 0;
 
 	lines.forEach((line, i) => {
 		const nr = i + 1;
@@ -88,7 +116,7 @@ function scan(planText: string): { records: PlanRecord[]; steps: number } {
 			const count = seen.get(sec) ?? 0;
 			seen.set(sec, count + 1);
 			if (count > 0) fail(nr, `section "## ${sec}" appears twice: merge the two`);
-			if (idx < last) fail(nr, "sections are out of order: keep Context, Approach, Verification, Review, Assumptions");
+			if (idx < last) fail(nr, "sections are out of order: keep Context, Verified facts, Blast radius, Approach, Verification, Review, Assumptions");
 			last = idx;
 			return;
 		}
@@ -102,23 +130,60 @@ function scan(planText: string): { records: PlanRecord[]; steps: number } {
 		if (/^### /.test(line) && sec === "Approach") {
 			nsteps++;
 			step = nsteps;
-			if (!new RegExp(`^### ${nsteps}\\. +[^ ]`).test(line)) fail(nr, `step heading must read "### ${nsteps}. Title"`);
+			if (!new RegExp(`^### ${nsteps}\\. \\[(Add|Modify|Delete|Test|Docs|Regen|Verify|Commit)\\] .+`).test(line)) {
+				fail(nr, 'step heading must read "### <n>. [Modify] Title" with Add, Modify, Delete, Test, Docs, Regen, Verify or Commit');
+			}
 			records.push({ kind: "S", step, line: nr });
+			pushCitations(records, line, nr, step);
 			return;
 		}
 		if (/^#+ /.test(line)) return;
 		if (line.includes("<!--")) {
 			if (sec === "Review") {
-				secline = nr;
 				fail(nr, "template comment left in the plan: replace the comment with yes or no and the reason");
 			} else fail(nr, "template comment left in the plan: delete this line");
 			return;
 		}
 		if (/^[ \t]*$/.test(line)) return;
-		if (sec === "Review" && /^- `reviewer`: yes/.test(line)) general = true;
-		if (sec === "Review" && /^- `security-reviewer`: (yes|no)([ ,.:;]|$)/.test(line)) {
-			secline = nr;
-			secno = /: no/.test(line);
+		let blastRow = false;
+		if (sec === "Blast radius") {
+			const trimmed = line.trim();
+			if (/^\|\s*Action\s*\|/.test(trimmed) || /^\|[\s:|-]+\|$/.test(trimmed)) {
+				filled.add(sec);
+				return;
+			}
+			const row = line.match(/^\|\s*([^|]+?)\s*\|\s*`([^`]+)`( \(new\))?\s*\|/);
+			if (row) {
+				blastRows++;
+				const action = row[1].trim();
+				if (!BLAST_ACTIONS[action]) {
+					fail(nr, `blast radius action "${action}" is not one of Add, Modify, Delete, Test, Docs, Regen: fix the Action cell`);
+				}
+				records.push({ kind: "B", line: nr, action, path: row[2], isNew: row[3] !== undefined });
+				if (action !== "Docs") codeRows++;
+				blastRow = true;
+			} else {
+				fail(nr, 'Blast radius row must read "| Action | path | notes |" with the path in backticks: fix the row');
+				filled.add(sec);
+				return;
+			}
+		}
+		if (sec === "Review") {
+			const m = line.match(/^- `([^`]+)`: (.*)$/);
+			if (m && reviewers.includes(m[1])) {
+				const name = m[1];
+				const answer = m[2];
+				if (answered.has(name)) {
+					fail(nr, `the "${name}" line appears twice: keep one`);
+				} else {
+					answered.set(name, nr);
+					if (!/^yes([.,:;]|$)/.test(answer) && !/^no, \S/.test(answer)) {
+						fail(nr, `the "${name}" line must read "- \`${name}\`: yes" or "- \`${name}\`: no, reason"`);
+					}
+					if (name === "security-reviewer" && /^no([.,:;]|$)/.test(answer)) securityNo = nr;
+					if (name === "reviewer" && /^no([.,:;]|$)/.test(answer)) reviewerNo = nr;
+				}
+			}
 		}
 
 		if (sec !== "") filled.add(sec);
@@ -132,11 +197,8 @@ function scan(planText: string): { records: PlanRecord[]; steps: number } {
 		}
 		if (low.includes("unverified")) records.push({ kind: "U", line: nr, text: line });
 		if (sec === "Verification" && /^[-*> \t]*Expect:/.test(line)) expects++;
-		for (const m of line.matchAll(/`([^`]+)`/g)) {
-			const tok = m[1];
-			if (!CITATION.test(tok)) continue;
-			const after = line.slice((m.index ?? 0) + m[0].length);
-			records.push({ kind: "C", line: nr, step, tok, isNew: after.startsWith(" (new)") });
+		if (!blastRow) {
+			pushCitations(records, line, nr, step);
 		}
 	});
 
@@ -144,13 +206,19 @@ function scan(planText: string): { records: PlanRecord[]; steps: number } {
 		if (!seen.has(want)) fail(0, `section "## ${want}" is missing: add it`);
 		else if (!filled.has(want)) fail(0, `section "## ${want}" is empty: write it`);
 	}
-	if (seen.has("Review")) {
-		if (!general) fail(0, 'Review lost its line "- `reviewer`: yes.": put it back');
-		if (!secline) {
-			fail(0, 'Review needs a line "- `security-reviewer`: yes" or "- `security-reviewer`: no", followed by the reason');
-		} else if (secno && riskline) fail(secline, `line ${riskline} mentions "${riskword}": write yes for security-reviewer`);
+	if (seen.has("Blast radius") && blastRows === 0) {
+		fail(0, "Blast radius has no rows: add one row per file the plan touches");
 	}
-	if (seen.has("Approach") && nsteps === 0) fail(0, 'Approach has no steps: write each change as "### 1. Title"');
+	if (seen.has("Review")) {
+		for (const name of reviewers) {
+			if (!answered.has(name)) {
+				fail(0, `Review has no line for "${name}": add "- \`${name}\`: yes" or "- \`${name}\`: no, reason"`);
+			}
+		}
+		if (securityNo && riskline) fail(securityNo, `line ${riskline} mentions "${riskword}": write yes for security-reviewer`);
+		if (reviewerNo && codeRows > 0) fail(reviewerNo, 'the "reviewer" line is no, but the plan changes code: answer yes');
+	}
+	if (seen.has("Approach") && nsteps === 0) fail(0, 'Approach has no steps: write each change as "### 1. [Modify] Title"');
 	if (seen.has("Verification")) {
 		if (!blocks) fail(0, "Verification has no command: put each command in a fenced code block");
 		if (!expects) {
@@ -168,47 +236,80 @@ function statOf(p: string): fs.Stats | undefined {
 	}
 }
 
-export function checkPlan(planText: string, root: string): CheckResult {
-	const { records, steps } = scan(planText);
+function checkCitation(tok: string, isNew: boolean, line: number, root: string): { failure?: string; resolved: boolean } {
+	const p = tok.split(":")[0];
+	const n = tok.slice(p.length).split(/[:-]/).pop() ?? "";
+	const file = p.startsWith("/") ? p : `${root}/${p}`;
+	const st = statOf(file);
+	if (st && /[A-Za-z0-9]/.test(p)) {
+		if (n !== "" && st.isFile()) {
+			let count = 0;
+			try {
+				for (const byte of fs.readFileSync(file)) if (byte === 10) count++;
+			} catch {}
+			if (Number(n) > count + 1) {
+				return {
+					failure: `line ${line}: \`${tok}\` points past the end of the file: read the file and fix the line number`,
+					resolved: true,
+				};
+			}
+		}
+		return { resolved: true };
+	}
+	if (isNew) return { resolved: true };
+	if (
+		p.includes("/") &&
+		/\.[A-Za-z][A-Za-z0-9]*$/.test(p) &&
+		(p.startsWith(`${root}/`) || (!p.startsWith("/") && statOf(`${root}/${p.split("/")[0]}`)?.isDirectory()))
+	) {
+		return {
+			failure: `line ${line}: \`${p}\` does not exist under ${root}: fix the path, or write (new) right after it when this plan creates it`,
+			resolved: false,
+		};
+	}
+	return { resolved: false };
+}
+
+export function checkPlan(planText: string, root: string, reviewers: string[]): CheckResult {
+	const { records, steps } = scan(planText, reviewers);
 	const fails: string[] = [];
 	const notes: string[] = [];
 	const isNew = new Set<string>();
 	const target = new Set<number>();
 	const stepLine = new Map<number, number>();
-	for (const r of records) if (r.kind === "C" && r.isNew) isNew.add(r.tok.split(":")[0]);
+	const cited = new Map<string, Set<number>>();
+	for (const r of records) {
+		if (r.kind === "C") {
+			const p = r.tok.split(":")[0];
+			if (r.isNew) isNew.add(p);
+			if (r.step > 0) {
+				const abs = path.resolve(root, p);
+				const seenBy = cited.get(abs) ?? new Set<number>();
+				seenBy.add(r.step);
+				cited.set(abs, seenBy);
+			}
+		} else if (r.kind === "B" && r.isNew) {
+			isNew.add(r.path.split(":")[0]);
+		}
+	}
 
 	// One pass in record order: citation failures land among the line failures.
 	for (const r of records) {
 		if (r.kind === "F") fails.push(r.line === 0 ? `FAIL ${r.msg}` : `FAIL line ${r.line}: ${r.msg}`);
 		else if (r.kind === "S") stepLine.set(r.step, r.line);
 		else if (r.kind === "U") notes.push(`UNVERIFIED line ${r.line}: ${r.text}`);
-		else {
-			const p = r.tok.split(":")[0];
-			const n = r.tok.slice(p.length).split(/[:-]/).pop() ?? "";
-			const file = p.startsWith("/") ? p : `${root}/${p}`;
-			const st = statOf(file);
-			if (st && /[A-Za-z0-9]/.test(p)) {
-				target.add(r.step);
-				if (n !== "" && st.isFile()) {
-					let count = 0;
-					try {
-						for (const byte of fs.readFileSync(file)) if (byte === 10) count++;
-					} catch {}
-					if (Number(n) > count + 1) {
-						fails.push(`FAIL line ${r.line}: \`${r.tok}\` points past the end of the file: read the file and fix the line number`);
-					}
-				}
-			} else if (isNew.has(p)) {
-				target.add(r.step);
-			} else if (
-				p.includes("/") &&
-				/\.[A-Za-z][A-Za-z0-9]*$/.test(p) &&
-				(p.startsWith(`${root}/`) || (!p.startsWith("/") && statOf(`${root}/${p.split("/")[0]}`)?.isDirectory()))
-			) {
-				fails.push(
-					`FAIL line ${r.line}: \`${p}\` does not exist under ${root}: fix the path, or write (new) right after it when this plan creates it`,
-				);
+		else if (r.kind === "B") {
+			const p = r.path.split(":")[0];
+			const res = checkCitation(r.path, isNew.has(p), r.line, root);
+			if (res.failure) fails.push(`FAIL ${res.failure}`);
+			const abs = path.resolve(root, p);
+			if (!cited.has(abs)) {
+				fails.push(`FAIL line ${r.line}: blast radius row \`${p}\` appears in no Approach step: name it in at least one step`);
 			}
+		} else {
+			const res = checkCitation(r.tok, isNew.has(r.tok.split(":")[0]), r.line, root);
+			if (res.failure) fails.push(`FAIL ${res.failure}`);
+			if (res.resolved) target.add(r.step);
 		}
 	}
 	for (let s = 1; s <= steps; s++) {

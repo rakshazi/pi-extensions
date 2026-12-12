@@ -6,9 +6,20 @@ Workdir: `@WORKDIR@`
 
 <!-- The request in the user's words, why it is needed, the end state. 2 to 4 sentences. Delete this line. -->
 
+## Verified facts
+
+<!-- What you read while planning, one line per fact, with path:line references. A fact you could not check says "unverified: confirm first". Delete this line. -->
+
+## Blast radius
+
+<!-- One row per file this plan touches: Action is one of Add, Modify, Delete, Test, Docs, Regen, then the path in backticks, then notes. Put (new) right after a path this plan creates. Delete this line. -->
+
+| Action | Path | Notes |
+|---|---|---|
+
 ## Approach
 
-<!-- One "### N. Title" block per change, numbered from 1, in the order to make them. Delete this line. -->
+<!-- One "### N. [Modify] Title" block per change, numbered from 1, in the order to make them, with Add, Modify, Delete, Test, Docs, Regen, Verify or Commit as the tag. Delete this line. -->
 
 ## Verification
 
@@ -20,8 +31,7 @@ Run this after every Verification check passes and before reporting the work as 
 
 The work is done only when every reviewer called has returned its verdict and every `P0` and `P1` finding is fixed or waived by the user.
 
-- `reviewer`: yes.
-- `security-reviewer`: <!-- Replace this comment with yes or no, a comma, and the reason. -->
+@REVIEWERS@
 
 ## Assumptions
 

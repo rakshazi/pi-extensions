@@ -15,7 +15,7 @@ A plan is an execution spec. An agent that never saw this conversation implement
 
 Pick a slug: 2 to 5 lowercase words joined by hyphens that name the task. Call `plan_start` with it.
 
-The result names the plan file. `NEW` means the file holds the five sections, still unwritten. `EXISTING` means a plan with this slug is already there, so `read` it: for the same task, update it to the current request and delete what no longer applies; for another task, call `plan_start` again with a different slug.
+The result names the plan file. `NEW` means the file holds the seven sections, still unwritten. `EXISTING` means a plan with this slug is already there, so `read` it: for the same task, update it to the current request and delete what no longer applies; for another task, call `plan_start` again with a different slug.
 
 ### 2. Explore
 
@@ -36,11 +36,15 @@ When nothing of the second kind is open, skip this step. When `ask_user_question
 
 ### 4. Write the plan
 
-Fill the five sections the file already has. Add no other `##` section.
+Fill the seven sections the file already has. Add no other `##` section.
 
 **Context.** The request in the user's words, why it is needed, the intended end state. 2 to 4 sentences. Every outcome the user asked for maps to a step, and no step adds an outcome the user never asked for.
 
-**Approach.** One `### N. Title` block per change, numbered from 1, in the order to make them, so the tree builds and the existing tests pass after each step. Group by behaviour: one step MAY touch several files. A one-file fix is one short step. Each step states:
+**Verified facts.** What you read while planning, one line per fact, each with its `path:line` reference. A fact you could not check says `unverified: confirm first`.
+
+**Blast radius.** One row per file the plan touches. Action is one of Add, Modify, Delete, Test, Docs, Regen, then the path in backticks, then notes. Write `(new)` directly after a path this plan creates. Every row's path appears in backticks at least once in an Approach step. The section holds the table alone; a file the plan leaves untouched gets a scope-limit line inside the step that comes near it.
+
+**Approach.** One `### N. [Modify] Title` block per change, numbered from 1, in the order to make them, with one tag from Add, Modify, Delete, Test, Docs, Regen, Verify or Commit, so the tree builds and the existing tests pass after each step. Group by behaviour: one step MAY touch several files. A one-file fix is one short step. Each step states:
 
 - The edit: the verb, the file as a path from the workdir in backticks, the symbol, and the new behaviour. "Update the handler" names an area and fails as a step.
 - A file this plan creates: its path in backticks with `(new)` directly after it.
@@ -53,14 +57,14 @@ Fill the five sections the file already has. Add no other `##` section.
 One finished step, from an unrelated project:
 
 ```
-### 2. Reject expired invites in the accept handler
+### 2. [Modify] Reject expired invites in the accept handler
 
 In `server/invites/accept.go:41`, `func (h *Handler) Accept`: after `h.store.Find(ctx, token)` returns, compare `invite.ExpiresAt` with `h.clock.Now()`. When it is in the past, return `ErrInviteExpired` and write nothing. Declare it in `server/invites/errors.go` (new) as `var ErrInviteExpired = errors.New("invite expired")`: the package has no expiry error yet. Reuse `h.clock`, already injected in `server/invites/handler.go:31`, and add no `time.Now()` call. In `server/http/errors.go`, `func statusFor`: add a case mapping `ErrInviteExpired` to 410. An invite with a zero `ExpiresAt` never expires, so keep accepting it. Leave the invite creation path as it is.
 ```
 
-**Verification.** How the implementer proves the change works, end to end. At least one check MUST exercise the NEW behaviour with a concrete input and an observable output: a build, a typecheck or the existing suite alone proves nothing new. Write each check as the exact command in a fenced code block, with the working directory, env vars and fixtures it needs, followed by a line starting `Expect:`.
+**Verification.** How the implementer proves the change works, end to end. At least one check MUST exercise the NEW behaviour with a concrete input and an observable output: a build, a typecheck or the existing suite alone proves nothing new. Write each check as the exact command in a fenced code block, with the working directory, env vars and fixtures it needs, followed by a line starting `Expect:`. A fixture file starts with the content the check needs: a path from `mktemp` is an empty file, and a store loader that rejects empty JSON fails on it. Write the starting content, or use a path that does not exist.
 
-**Review.** The file already holds the review instructions for the implementer: keep them as they are. Your one edit is the `security-reviewer` line: replace its comment with `yes` or `no`, a comma, and the reason. Write `yes` when any step touches auth, an API endpoint, a webhook, payments, OIDC or user input.
+**Review.** The section lists every configured implementation reviewer with its when-to-add description. Keep each reviewer bullet and replace only its comment with `yes.` or `no, <reason>`; a bullet deleted from the section is a FAIL. The description is the rule: when it says `Always`, answer `yes`. Answer `yes` when any step touches network boundaries, money, sign-in, untrusted input or identity.
 
 **Assumptions.** Only decisions the user can overrule: each default you took for a preference, with its reason. Where an assumption can turn out false during implementation, add the fallback in the form `If X instead, do Y`, so the implementer never stalls. Keep `None.` when there are none. A decision that belongs to the implementer goes into its Approach step.
 
@@ -78,7 +82,7 @@ Call `plan_submit`. Every `FAIL` line names a line of the plan and its fix: fix 
 
 ### 6. Review
 
-The first `plan_submit` that passes the check returns the reviewer's findings and says how to handle them, including when to ask the user. Do that, then call `plan_submit` again. When the plan changed in substance after the review, you MAY call `Agent` with `subagent_type` `plan-reviewer` and `run_in_background` false for another review before submitting.
+The first `plan_submit` that passes the check returns the reviewers' findings and says how to handle them, including when to ask the user. Do that, then call `plan_submit` again. When the plan changed in substance after the review, you MAY call `Agent` with `subagent_type` set to one of the configured plan reviewers and `run_in_background` false for another review before submitting.
 
 ### 7. Approval
 
