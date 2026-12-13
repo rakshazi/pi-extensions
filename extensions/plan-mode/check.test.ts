@@ -34,7 +34,7 @@ function plan(
 	const { path: file } = startPlan("demo-slug", path.join(root, "plans"), root, template, "2026-11-19", reviewers);
 	return fs
 		.readFileSync(file, "utf8")
-		.replace(/^<!-- The request.*$/m, "Add a list flag.")
+		.replace(/^<!-- Three lines.*$/m, "Add a list flag.")
 		.replace(/^<!-- What you read.*$/m, "Read `real.go:1`.")
 		.replace(/^<!-- One row per file.*$/m, "")
 		.replace(/^\|---\|---\|---\|$/m, `|---|---|---|\n${blastRows.join("\n")}`)
@@ -191,6 +191,22 @@ test("notes and line rules", () => {
 		'FAIL line 42: line 25 mentions "webhook": write yes for security-reviewer',
 	]);
 	assert.deepEqual(checkPlan(plan(root, `${STEP} It handles the webhook.`, undefined, "yes, webhook"), root, NAMES).fails, []);
+});
+
+test("the user's quoted words under Context are no plan prose", () => {
+	const root = tempRoot();
+	const quoted = plan(root, STEP).replace("Add a list flag.", "> as discussed, TODO <!-- later -->\n\nAdd a list flag.");
+	assert.deepEqual(checkPlan(quoted, root, NAMES).fails, []);
+	const only = plan(root, STEP).replace("Add a list flag.", "Request, in the user's words:\n\n> add a list flag");
+	assert.deepEqual(checkPlan(only, root, NAMES).fails, ['FAIL section "## Context" is empty: write it']);
+});
+
+test("an intake decision left unmarked fails", () => {
+	const root = tempRoot();
+	const marked = plan(root, STEP).replace(/None\.\n$/, "- KEPT: exact match\n- UNMARKED: no docs change\n");
+	assert.deepEqual(checkPlan(marked, root, NAMES).fails, [
+		"FAIL line 47: this decision was shown to the user before planning: replace UNMARKED with KEPT when the plan follows it, or with CHANGED and add the reason at the end of the line",
+	]);
 });
 
 test("review lines for configured reviewers", () => {

@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ImplementationReviewer } from "./config.ts";
+import { ANSWERS, REQUEST } from "./request.ts";
 
 // Plan file creation and the plan checker; check.test.ts pins the rule order and every message.
 
@@ -104,6 +105,8 @@ function scan(planText: string, reviewers: string[]): { records: PlanRecord[]; s
 			return;
 		}
 		if (fence) return;
+		// the user's words and their two labels, written under Context by plan_start, are no plan prose
+		if (sec === "Context" && (line.startsWith(">") || line === REQUEST || line === ANSWERS)) return;
 		if (/^## /.test(line)) {
 			sec = line.replace(/^## +/, "").replace(/[ \t]+$/, "");
 			step = 0;
@@ -194,6 +197,9 @@ function scan(planText: string, reviewers: string[]): { records: PlanRecord[]; s
 		}
 		if (CONVERSATION.test(low)) {
 			fail(nr, "this points at the conversation, which the implementer never saw: state the choice and its reason here");
+		}
+		if (sec === "Assumptions" && line.startsWith("- UNMARKED: ")) {
+			fail(nr, "this decision was shown to the user before planning: replace UNMARKED with KEPT when the plan follows it, or with CHANGED and add the reason at the end of the line");
 		}
 		if (low.includes("unverified")) records.push({ kind: "U", line: nr, text: line });
 		if (sec === "Verification" && /^[-*> \t]*Expect:/.test(line)) expects++;

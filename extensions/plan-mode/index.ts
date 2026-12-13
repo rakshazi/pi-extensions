@@ -8,6 +8,7 @@ import { Type } from "typebox";
 import { checkPlan, startPlan } from "./check.ts";
 import { resolvePlanConfig, type PlanConfig } from "./config.ts";
 import { bashBlockReason, resolvePlanTarget } from "./gate.ts";
+import { answerText, decisionLines, requestBlock, withDecisions, withRequest } from "./request.ts";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PLAN_DIR = process.env.PLAN_DIR || path.join(os.homedir(), ".pi", "plans");
@@ -36,6 +37,14 @@ interface PlanState {
 	root?: string;
 	reviewed: boolean;
 	verdict?: string;
+	// what the user said for this plan, verbatim: the request first, then every answer and later message
+	said?: string[];
+	// how many of them were said before plan mode was last entered
+	mark?: number;
+	// the "Deciding myself" lines the user saw before this plan was started
+	decisions?: string[];
+	// this session created the plan file, so it writes the user's words and the decisions into it
+	own?: boolean;
 }
 
 type Content = string | { type: string; text?: string }[];
@@ -72,7 +81,10 @@ function today(): string {
 }
 
 function reminder(planPath: string | undefined): string {
-	return `[plan mode] Read-only. write and edit work on ${planPath ?? "none yet, call plan_start"} only, and bash must not change state. Record findings in the plan as you learn them. Ask the user only through ask_user_question. When the plan is complete call plan_submit. Never ask for approval in prose and never start implementing.`;
+	if (!planPath) {
+		return "[plan mode] Read-only, and bash must not change state. No plan file yet: look at what the request points to, then send the user your understanding and your questions (step 2). Call plan_start only after the user has answered. Never start implementing.";
+	}
+	return `[plan mode] Read-only. write and edit work on ${planPath} only, and bash must not change state. Record findings in the plan as you learn them. A new question for the user goes through ask_user_question, or into your reply when you do not have that tool. When the plan is complete call plan_submit. Never ask for plan approval in prose and never start implementing.`;
 }
 
 export default function planMode(pi: ExtensionAPI) {
@@ -90,8 +102,24 @@ export default function planMode(pi: ExtensionAPI) {
 		pi.setActiveTools(on ? [...others, ...PLAN_TOOLS] : others);
 	}
 
+	function heard(text: string): void {
+		if (!text.trim()) return;
+		state.said = [...(state.said ?? []), text];
+		persist();
+	}
+
+	// Rewrites the plan file when the user's words or the intake decisions in it are missing, changed or behind.
+	function syncRequest(planPath: string): void {
+		if (!state.own) return;
+		const current = fs.readFileSync(planPath, "utf8");
+		const [request, ...rest] = state.said ?? [];
+		const next = withDecisions(withRequest(current, requestBlock(request, rest)), state.decisions ?? []);
+		if (next !== current) fs.writeFileSync(planPath, next);
+	}
+
 	function enter(ctx: ExtensionContext): void {
 		state.enabled = true;
+		state.mark = state.said?.length ?? 0;
 		needFull = true;
 		setPlanTools(true);
 		ctx.ui.setStatus(ENTRY, "⏸ plan");
@@ -159,8 +187,18 @@ export default function planMode(pi: ExtensionAPI) {
 			slug: Type.String({ description: "2 to 5 lowercase words joined by hyphens, naming the task" }),
 		}),
 		defaultActive: false,
+		// It rewrites the plan file, so it must not run beside an edit of the same batch.
+		executionMode: "sequential",
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			if (!state.enabled) return text("plan_start works only in plan mode. The user enters it with /plan.", true);
+			const current = state.planPath ? path.basename(state.planPath).slice("0000-00-00-".length) : undefined;
+			// the request plus one answer: a new plan file needs the user's word on how the request was read
+			if (current !== `${params.slug}.md` && (state.said?.length ?? 0) - (state.mark ?? 0) < 2) {
+				return text(
+					"The user has not answered yet. Send your understanding and your questions (step 2), make no further tool calls, and end the turn. Call plan_start after the user's reply.",
+					true,
+				);
+			}
 			const git = await pi.exec("git", ["rev-parse", "--show-toplevel"], { cwd: ctx.cwd });
 			const root = git.code === 0 ? git.stdout.trim() : ctx.cwd;
 			let started: { path: string; existing: boolean };
@@ -170,8 +208,26 @@ export default function planMode(pi: ExtensionAPI) {
 			} catch (err) {
 				return text(err instanceof Error ? err.message : String(err), true);
 			}
-			state = { enabled: true, planPath: started.path, root, reviewed: false };
+			if (state.planPath === started.path) {
+				state = { ...state, root, reviewed: false };
+			} else if (started.existing) {
+				// a plan from another session keeps the words it already holds
+				state = { enabled: true, planPath: started.path, root, reviewed: false, own: false };
+			} else {
+				// what the user said since plan mode was last entered, as the refusal above counts
+				const said = (state.said ?? []).slice(state.mark ?? 0);
+				// the latest "Deciding myself" list the model sent the user
+				const decisions = ctx.sessionManager
+					.getBranch()
+					.map((entry) =>
+						entry.type === "message" && entry.message.role === "assistant" ? decisionLines(toolText(entry.message.content)) : undefined,
+					)
+					.filter((found) => found !== undefined)
+					.pop();
+				state = { enabled: true, planPath: started.path, root, reviewed: false, said, mark: 0, decisions, own: true };
+			}
 			persist();
+			syncRequest(started.path);
 			return text(
 				started.existing
 					? `EXISTING plan file: ${started.path}. Read it before you edit it.`
@@ -198,6 +254,7 @@ export default function planMode(pi: ExtensionAPI) {
 			if (choice === REFINE) {
 				const wish = await ctx.ui.editor("What should change in the plan?", "");
 				if (!wish?.trim()) continue;
+				heard(wish);
 				return text(`The user wants changes before approving:\n${wish}\nUpdate the plan with edit, then call plan_submit again.`);
 			}
 			if (choice === SAVE) {
@@ -242,6 +299,7 @@ export default function planMode(pi: ExtensionAPI) {
 			} catch (err) {
 				return text(err instanceof Error ? err.message : String(err), true);
 			}
+			syncRequest(planPath);
 			const result = checkPlan(
 				fs.readFileSync(planPath, "utf8"),
 				root,
@@ -376,7 +434,7 @@ export default function planMode(pi: ExtensionAPI) {
 				block: true,
 				reason: state.planPath
 					? `Plan mode: the only writable file is ${state.planPath}. Put this change into the plan as a step.`
-					: "Plan mode: call plan_start with a slug first. It creates the only file you may write.",
+					: "Plan mode: there is no plan file yet. plan_start creates the only file you may write, once the user has answered your step 2 reply.",
 			};
 		}
 		if (event.toolName === "bash") {
@@ -385,8 +443,16 @@ export default function planMode(pi: ExtensionAPI) {
 		}
 	});
 
+	pi.on("tool_result", async (event) => {
+		if (!state.enabled || event.toolName !== "ask_user_question" || event.isError) return;
+		// a declined questionnaire is no answer: answerText is empty for it and heard drops it
+		heard(answerText(toolText(event.content)));
+	});
+
 	pi.on("before_agent_start", async (event) => {
-		if (!state.enabled || !needFull || event.messageType !== "user") return;
+		if (!state.enabled || event.messageType !== "user") return;
+		heard(event.prompt);
+		if (!needFull) return;
 		needFull = false;
 		return { message: { customType: CONTEXT_TYPE, content: prompt, display: false } };
 	});

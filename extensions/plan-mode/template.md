@@ -4,7 +4,7 @@ Workdir: `@WORKDIR@`
 
 ## Context
 
-<!-- The request in the user's words, why it is needed, the end state. 2 to 4 sentences. Delete this line. -->
+<!-- Three lines: "Goal:" the end state, "Keep:" what must stay as it is, "Out of scope:" what the user's answers excluded. Delete this line. -->
 
 ## Verified facts
 

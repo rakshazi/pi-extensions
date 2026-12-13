@@ -16,6 +16,15 @@ The harness runs the planning procedure and the model fills in the plan. `/plan`
 
 Plans live in `~/.pi/plans/<date>-<slug>.md` (`$PLAN_DIR` overrides the directory). A slug that already has a file reopens it.
 
+## Intake
+
+Before any plan file exists, the model reads what the request points to and sends one reply: how it understands each word of the request, the target, what must stay as it is, the choices it would make alone, and its questions. Every request gets this reply, and `plan_start` is refused until the user has answered it. A request with nothing open ends on `Questions: none. Reply "go", or correct any line above.`
+
+What the user said then goes into the plan by the extension's hand:
+
+- The request and every answer or later message are quoted at the top of `## Context`. `plan_submit` writes them again when the model changed or dropped them.
+- The model's `Deciding myself` lines open `## Assumptions` as `- UNMARKED: <line>`. The model marks each `KEPT`, or `CHANGED` with the reason, and the checker fails a plan that still holds an unmarked one. A deleted line comes back.
+
 ## Settings
 
 The optional `plan` object in `~/.pi/agent/settings.json`:
@@ -45,7 +54,7 @@ Three tools come from other Pi packages. All are optional, and plan mode degrade
 |---|---|---|
 | `Agent` | `npm:@tintinweb/pi-subagents` | No review runs. The approval dialog shows `Review: skipped, no Agent tool`. |
 | `get_subagent_result` | `npm:@tintinweb/pi-subagents` | Plan review is skipped and the dialog reads `skipped, no get_subagent_result tool`. |
-| `ask_user_question` | `npm:@juicesharp/rpiv-ask-user-question` | The model takes its recommended option and records it under Assumptions. A "do not build" finding leaves the plan as it is, and the user sees the verdict in the dialog. |
+| `ask_user_question` | `npm:@juicesharp/rpiv-ask-user-question` | The model writes its questions into the reply and ends the turn, and the user answers in chat. A "do not build" finding leaves the plan as it is, and the user sees the verdict in the dialog. |
 
 The review needs the agent definitions named in your settings, which this repository does not ship. The pi-subagents README says where they live.
 
@@ -58,7 +67,7 @@ Two tools, active only in plan mode:
 
 | Tool | Does |
 |---|---|
-| `plan_start {slug}` | Creates the plan file from `template.md`, or reopens the existing one for that slug. That file becomes the only writable path. |
+| `plan_start {slug}` | Refused until the user has answered the intake reply. Then it creates the plan file from `template.md`, or reopens the existing one for that slug, and writes the user's words and the intake decisions into it. That file becomes the only writable path. |
 | `plan_submit` | Runs the checker. With failures it returns them. The first passing call runs every configured plan reviewer in parallel in the background, gathers each result, and returns the findings. The next one opens the approval dialog, whose title lists each verdict. |
 
 While plan mode is on:
@@ -66,7 +75,7 @@ While plan mode is on:
 - `write` and `edit` are blocked on every path except the plan file.
 - `bash` commands matching the upstream destructive list are blocked: `rm`, `mv`, `>`, `git commit` and the rest. The list has no `/i` flag, so `rg -n Shutdown` passes.
 - The first user message gets `prompt.md` as a hidden custom message, injected again after compaction.
-- Every model request ends with a one-line reminder naming the writable file.
+- Every model request ends with a one-line reminder: before a plan file exists it points at the intake reply, afterwards it names the writable file.
 
 A reviewer finding marked P0 that says "do not build" goes to the user through `ask_user_question` with three options: rework, keep, drop. The model does not settle it itself.
 
@@ -82,7 +91,7 @@ Title: `Plan: <file> | Review: <verdict> | Unverified: <n>`.
 | Save plan and exit | pi quits; the path is shown for a later `/implement`. |
 | Open plan in editor | Edit the file in place, then the dialog returns. |
 
-Esc closes the dialog and leaves plan mode on. Under `pi -p` there is no dialog: `plan_submit` ends the run with `Plan ready: <path>` and `Review: <verdict>`.
+Esc closes the dialog and leaves plan mode on. Under `pi -p` there is no dialog, and a plan takes two runs. The first ends on the intake reply. The second, `pi -p --continue "<your answer>"`, writes the plan, and `plan_submit` ends it with `Plan ready: <path>` and `Review: <verdict>`.
 
 The implementing session follows the plan for what to build and the house rules for how to write it. When a ttsr `<rule-reminder>` conflicts with a literal in the plan, the rule wins unless the plan names it and waives it with a reason.
 
@@ -94,8 +103,8 @@ The implementing session follows the plan for what to build and the house rules 
 | `gate.ts` | Bash blocklist and plan-path resolution; pure, `node:` imports only |
 | `check.ts` | Plan file creation and the plan checker; pure, `node:` imports only |
 | `config.ts` | Settings resolution and defaults; pure, `node:` imports only |
-| `config.test.ts` | `node:test` suite |
-| `gate.test.ts`, `check.test.ts` | `node:test` suites |
+| `request.ts` | The quoted request block and the intake decisions in the plan file; pure, no imports |
+| `config.test.ts`, `gate.test.ts`, `check.test.ts`, `request.test.ts` | `node:test` suites |
 | `template.md` | The plan skeleton |
 | `prompt.md` | Plan-mode instructions for the model |
 | `approved.md` | The message that starts implementation |
@@ -114,7 +123,7 @@ Exactly-once guards: `plan_submit` runs sequentially within a tool batch. Once a
 cd ~/.pi/agent/extensions/plan-mode && node --test
 ```
 
-The suites cover `gate.ts`, `check.ts` and `config.ts` on plain Node. `index.ts` imports pi packages, which a plain Node run does not have. It is covered by a headless run: `pi -p` started with `--plan`, ending in `Plan ready` with a real verdict. The dialog, editor and new-session paths need the TUI.
+The suites cover `gate.ts`, `check.ts`, `config.ts` and `request.ts` on plain Node. `index.ts` imports pi packages, which a plain Node run does not have. It is covered by two headless runs: `pi -p` started with `--plan`, then `pi -p --continue` with the answer, ending in `Plan ready` with a real verdict. The dialog, editor and new-session paths need the TUI.
 
 ## Limits
 
@@ -122,5 +131,8 @@ The suites cover `gate.ts`, `check.ts` and `config.ts` on plain Node. `index.ts`
 - Lowercase command words inside an unquoted search still block: `rg -n touch`. A path segment named like a command does too (`ls internal/cp/`), as do `git stash list` and `git tag -l`.
 - ttsr reminders ride on `write` and `edit` results, and plan mode writes one Markdown file, so the planner rarely sees them. The rule-wins sentence above is what reconciles a plan with them at implementation time.
 - `Open plan in editor` writes the edited text without re-running the checker or the reviewer.
+- The quoted request is the first message sent after plan mode was entered. When the task was described before `/plan`, the quote holds only what came after it.
+- The quote holds each message as pi hands it to the model: a skill or prompt template shows up expanded. A message another extension sends, or one typed while the model is still running, is missing from it.
+- `KEPT` is the model's word. The checker sees that every intake decision is marked and cannot see whether a step contradicts one.
 - After `Save plan and exit`, the path survives only in the transcript; `ls -t ~/.pi/plans | head -1` finds it.
 - A reviewer that fails is named `failed` in the dialog title and its result is left unreviewed; without `get_subagent_result` no review runs.
