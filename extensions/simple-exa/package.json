@@ -1,6 +1,6 @@
 {
 	"name": "@rakshazi/simple-exa",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"description": "Web search and fetch with untrusted-input handling",
 	"license": "LGPL-3.0-or-later",
 	"repository": {
@@ -16,6 +16,7 @@
 	"files": [
 		"index.ts",
 		"exa.ts",
+		"view.ts",
 		"fallback/guard.ts",
 		"fallback/text.ts",
 		"fallback/repair.ts",

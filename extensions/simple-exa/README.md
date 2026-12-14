@@ -22,6 +22,12 @@ In `~/.pi/agent/web-search.json` (or `$PI_CODING_AGENT_DIR/web-search.json`):
 
 `EXA_BASE_URL` is test-only and must be HTTPS unless it points at loopback.
 
+## Display
+
+The terminal row is built for people. The call line names the queries or the URLs, the result line is a one-line summary (`✓ 7 results · 2 queries`), and the tool row's expand key shows every hit with its title, host, date and snippet, or every page with its text, size and fallback warning. Links open in the terminal when it supports OSC 8 hyperlinks.
+
+The fences, the `NONCE:` line and the field lines belong to the model-facing text. The row reads that same text back and never prints them, so the fences stay a boundary for the model and never become interface noise. Page text that prints a field line or a fence line shows up as page text, indented under its hit or page.
+
 ## Trust boundary
 
 Titles, authors, snippets and page text are untrusted data. The extension never executes page text and never treats it as an instruction. The neutraliser folds Unicode compatibility forms (NFKC) before it matches, so a fullwidth `ＳＹＳＴＥＭ：`, a fullwidth `ＵＮＴＲＵＳＴＥＤ＿ＷＥＢ＿ＥＮＤ`, and a quoted JSON key such as `"system":` reach the patterns as their plain forms do.

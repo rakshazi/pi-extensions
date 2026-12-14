@@ -1,9 +1,21 @@
 import { StringEnum } from "@earendil-works/pi-ai";
-import { defineTool, type ExtensionAPI, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import { defineTool, type ExtensionAPI, type ExtensionToolContext, type Theme } from "@earendil-works/pi-coding-agent";
+import { getCapabilities, hyperlink, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { fetchFallbackPage, type FallbackFetcher } from "./fallback/fetch.ts";
 import { RepairRunner } from "./fallback/repair.ts";
 import { resolveFallbackConfig, webFetch, webSearch } from "./exa.ts";
+import {
+	fetchCallText,
+	fetchResultText,
+	parseFetch,
+	parseSearch,
+	searchCallText,
+	searchResultText,
+	unparsedText,
+	type TextOptions,
+	type ViewStyle,
+} from "./view.ts";
 
 const RECENCY = ["day", "week", "month", "year"] as const;
 
@@ -19,6 +31,36 @@ const GUIDELINES = [
 ];
 
 let warned = false;
+
+/** The theme as the plain-text formatter sees it, with OSC 8 links when the terminal has them. */
+function viewStyle(theme: Theme): ViewStyle {
+	const style: ViewStyle = {
+		fg: (token, text) => theme.fg(token, text),
+		bold: (text) => theme.bold(text),
+	};
+	if (getCapabilities().hyperlinks) {
+		style.link = (text, url) => hyperlink(text, url);
+	}
+	return style;
+}
+
+function resultText(content: { type: string; text?: string }[]): string {
+	return content
+		.filter((block) => block.type === "text")
+		.map((block) => block.text ?? "")
+		.join("\n");
+}
+
+type RenderContext = { expanded: boolean; isError: boolean; keyHint(keybinding: string, description: string): string };
+
+function renderOptions(theme: Theme, context: RenderContext): TextOptions {
+	return {
+		style: viewStyle(theme),
+		expanded: context.expanded,
+		isError: context.isError,
+		...(context.expanded ? {} : { hint: context.keyHint("app.tools.expand", "to show") }),
+	};
+}
 
 function warnOnce(ctx: ExtensionToolContext, message: string): undefined {
 	if (!warned) {
@@ -118,6 +160,27 @@ const searchTool = defineTool({
 			...(result.isError ? { isError: true } : {}),
 		};
 	},
+	renderCall(args, theme, context) {
+		const text = (context.lastComponent as Text | undefined) ?? new Text("", 0, 0);
+		text.setText(searchCallText(args, viewStyle(theme), context.expanded));
+		return text;
+	},
+	renderResult(result, options, theme, context) {
+		const text = (context.lastComponent as Text | undefined) ?? new Text("", 0, 0);
+		const body = resultText(result.content);
+		const view = parseSearch(body);
+		const settings = renderOptions(theme, {
+			expanded: options.expanded,
+			isError: context.isError,
+			keyHint: context.keyHint,
+		});
+		text.setText(
+			view.queries.length === 0
+				? settings.style.fg("error", `✗ ${unparsedText(body)}`)
+				: searchResultText(view, settings),
+		);
+		return text;
+	},
 });
 
 const fetchTool = defineTool({
@@ -160,6 +223,27 @@ const fetchTool = defineTool({
 			},
 			...(result.isError ? { isError: true } : {}),
 		};
+	},
+	renderCall(args, theme, context) {
+		const text = (context.lastComponent as Text | undefined) ?? new Text("", 0, 0);
+		text.setText(fetchCallText(args, viewStyle(theme), context.expanded));
+		return text;
+	},
+	renderResult(result, options, theme, context) {
+		const text = (context.lastComponent as Text | undefined) ?? new Text("", 0, 0);
+		const body = resultText(result.content);
+		const view = parseFetch(body);
+		const settings = renderOptions(theme, {
+			expanded: options.expanded,
+			isError: context.isError,
+			keyHint: context.keyHint,
+		});
+		text.setText(
+			view.pages.length === 0
+				? settings.style.fg("error", `✗ ${unparsedText(body)}`)
+				: fetchResultText(view, settings),
+		);
+		return text;
 	},
 });
 
