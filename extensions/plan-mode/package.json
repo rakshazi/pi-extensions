@@ -1,6 +1,6 @@
 {
 	"name": "@rakshazi/plan-mode",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"description": "Plan a change, review it, then implement it in a fresh session",
 	"license": "LGPL-3.0-or-later",
 	"repository": {
@@ -13,9 +13,10 @@
 	"pi": {
 		"extensions": ["./index.ts"]
 	},
-	"files": ["index.ts", "check.ts", "gate.ts", "config.ts", "request.ts", "prompt.md", "template.md", "approved.md", "README.md", "LICENSE"],
+	"files": ["index.ts", "check.ts", "gate.ts", "config.ts", "models.ts", "approval.ts", "panel.ts", "request.ts", "prompt.md", "template.md", "approved.md", "README.md", "LICENSE"],
 	"peerDependencies": {
 		"@earendil-works/pi-coding-agent": "*",
+		"@earendil-works/pi-tui": "*",
 		"typebox": "*"
 	},
 	"publishConfig": {

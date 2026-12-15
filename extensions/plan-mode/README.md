@@ -83,6 +83,12 @@ A reviewer finding marked P0 that says "do not build" goes to the user through `
 
 Title: `Plan: <file> | Review: <verdict> | Unverified: <n>`.
 
+Under the TUI the dialog is a panel with the title, the five actions and, when at least two usable models exist, a model chip below the actions. Left and right cycle the chip through the models. `m` opens the `Model that executes the plan` radio menu (`●` selected, `○` unselected), Enter selects the highlighted model and returns to the actions, Esc backs out of the menu, and Esc at the panel closes it. Enter on the actions selects the highlighted action. Under RPC the dialog stays a `select`: with at least two usable models the title gains ` | Model: <label>`, an extra `Change model...` row opens the model list, and Esc in that submenu returns to the approval list while Esc in the approval list closes the dialog.
+
+The model list starts with the configured `defaultProvider`/`defaultModel` marked ` (default)`, followed by `ctx.scopedModels` in `enabledModels` order with duplicates removed. When `ctx.scopedModels` is empty and `enabledModels` has entries, no additional candidates are added; when `enabledModels` is unset or empty, `ctx.modelRegistry.getAvailable()` supplies the candidates. The default is preselected when it is usable, otherwise the first usable model is preselected. With one usable model the chip stays hidden and that model is still applied to both approve choices; with no usable models the old model behavior stays. A failed `pi.setModel` for Approve and implement here notifies and keeps the TUI dialog open on the same model; in the replacement session for Approve and implement in new session it warns and leaves that session's default model in place.
+
+The selected model applies only to the two approve choices. Save plan and exit and manual `/implement` stay unchanged, and `settings.json` defaults are never rewritten. `pi.setModel` records the switch in session history like `/model`; switching to a different model follows Pi's normal thinking-level rules, and an explicit `:level` suffix from a scoped model pattern is applied with `pi.setThinkingLevel`.
+
 | Choice | Effect |
 |---|---|
 | Approve and implement in new session | After the run settles, `/implement` opens a new session named `<planning session name> (imp)` whose first message is `approved.md` with the whole plan. The old session stays locked. |
@@ -103,8 +109,11 @@ The implementing session follows the plan for what to build and the house rules 
 | `gate.ts` | Bash blocklist and plan-path resolution; pure, `node:` imports only |
 | `check.ts` | Plan file creation and the plan checker; pure, `node:` imports only |
 | `config.ts` | Settings resolution and defaults; pure, `node:` imports only |
+| `models.ts` | Implementation model choices and labels from settings, scoped models and the registry; pure, no imports |
+| `approval.ts` | Approval constants, key state machine and panel renderer; pure, imports `models.ts` only |
+| `panel.ts` | Pi TUI component for the approval panel and its key mapping |
 | `request.ts` | The quoted request block and the intake decisions in the plan file; pure, no imports |
-| `config.test.ts`, `gate.test.ts`, `check.test.ts`, `request.test.ts` | `node:test` suites |
+| `config.test.ts`, `gate.test.ts`, `check.test.ts`, `request.test.ts`, `models.test.ts`, `approval.test.ts` | `node:test` suites |
 | `template.md` | The plan skeleton |
 | `prompt.md` | Plan-mode instructions for the model |
 | `approved.md` | The message that starts implementation |
@@ -113,7 +122,7 @@ The implementing session follows the plan for what to build and the house rules 
 
 ## How the handoff works
 
-A tool cannot open a session, since `newSession` exists only on command contexts. The dialog records the choice and ends the turn with `terminate: true`. An `agent_settled` handler then sends `/implement <path>` as a command. The command builds the message before switching, and after the switch it sends only through the replacement context, because the old `pi` and `ctx` are stale. The session title crosses the switch on `globalThis`, since pi loads extensions per session with no module cache.
+A tool cannot open a session, since `newSession` exists only on command contexts. The dialog records the choice and ends the turn with `terminate: true`. An `agent_settled` handler then sends `/implement <path>` as a command. The command builds the message before switching, and after the switch it sends only through the replacement context, because the old `pi` and `ctx` are stale. The session title and chosen implementation model cross the switch together on `globalThis`, since pi loads extensions per session with no module cache.
 
 Exactly-once guards: `plan_submit` runs sequentially within a tool batch. Once a handoff is queued, or plan mode has ended, it refuses to open a dialog. An Esc on the run after approval cancels the queued session and prints the `/implement` command to run instead.
 
@@ -123,7 +132,7 @@ Exactly-once guards: `plan_submit` runs sequentially within a tool batch. Once a
 cd ~/.pi/agent/extensions/plan-mode && node --test
 ```
 
-The suites cover `gate.ts`, `check.ts`, `config.ts` and `request.ts` on plain Node. `index.ts` imports pi packages, which a plain Node run does not have. It is covered by two headless runs: `pi -p` started with `--plan`, then `pi -p --continue` with the answer, ending in `Plan ready` with a real verdict. The dialog, editor and new-session paths need the TUI.
+The plain Node suites cover `gate.ts`, `check.ts`, `config.ts`, `request.ts`, `models.ts` and `approval.ts`. `index.ts` and `panel.ts` import pi packages, which a plain Node run does not have; they need the TUI or headless runs. `index.ts` is covered by two headless runs: `pi -p` started with `--plan`, then `pi -p --continue` with the answer, ending in `Plan ready` with a real verdict. The dialog, model panel, editor and new-session paths need the TUI.
 
 ## Limits
 
@@ -136,3 +145,4 @@ The suites cover `gate.ts`, `check.ts`, `config.ts` and `request.ts` on plain No
 - `KEPT` is the model's word. The checker sees that every intake decision is marked and cannot see whether a step contradicts one.
 - After `Save plan and exit`, the path survives only in the transcript; `ls -t ~/.pi/plans | head -1` finds it.
 - A reviewer that fails is named `failed` in the dialog title and its result is left unreviewed; without `get_subagent_result` no review runs.
+- The model list comes from the session's scoped snapshot and RPC mode uses select rows for model switching.

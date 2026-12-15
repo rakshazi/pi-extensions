@@ -5,9 +5,23 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import {
+	APPROVAL_ACTIONS,
+	CHANGE_MODEL,
+	HERE,
+	MODEL_MENU_TITLE,
+	NEW_SESSION,
+	OPEN,
+	REFINE,
+	SAVE,
+	initialApprovalState,
+	type ApprovalResult,
+} from "./approval.ts";
 import { checkPlan, startPlan } from "./check.ts";
 import { resolvePlanConfig, type PlanConfig } from "./config.ts";
 import { bashBlockReason, resolvePlanTarget } from "./gate.ts";
+import { implementationModels, modelLabel, type ModelChoice, type ModelLookup } from "./models.ts";
+import { ApprovalPanel } from "./panel.ts";
 import { answerText, decisionLines, requestBlock, withDecisions, withRequest } from "./request.ts";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -16,20 +30,18 @@ const ENTRY = "plan-mode";
 const CONTEXT_TYPE = "plan-mode-context";
 const PLAN_TOOLS = ["plan_start", "plan_submit"];
 const VERDICT = /^[#*`\s]*Verdict:\s*(.+?)[*`\s]*$/im;
-// Extensions reload per session (no module cache), so the title for the implementing session crosses on globalThis.
-const TITLE_KEY = Symbol.for("plan-mode/implement-title");
-const handoff = globalThis as unknown as Record<symbol, string | undefined>;
+interface ImplementHandoff {
+	title: string;
+	model?: ModelChoice;
+}
+// Extensions reload per session, so the title and model cross to the implementing session on globalThis.
+const HANDOFF_KEY = Symbol.for("plan-mode/implement-handoff");
+const handoff = globalThis as unknown as Record<symbol, ImplementHandoff | undefined>;
 
 const AFTER_REVIEW = `For each finding in every review, read the file:line it cites. Where the reviewer is right, change the plan with edit. Where the code refutes the finding, leave the plan as it is.
 A P0 saying the change should not be built: NEVER decide it yourself. Call ask_user_question, quote the finding, and offer three options: rework the plan as the finding says, keep the plan as it is, drop the plan. Then do what the user picked. On "drop the plan", stop and make no further tool calls.
 When ask_user_question is absent from your tools, keep the plan as it is: the user sees the verdict in the approval dialog.
 Then call plan_submit again. It shows the plan to the user.`;
-
-const NEW_SESSION = "Approve and implement in new session";
-const HERE = "Approve and implement here";
-const REFINE = "Refine";
-const SAVE = "Save plan and exit";
-const OPEN = "Open plan in editor";
 
 interface PlanState {
 	enabled: boolean;
@@ -93,7 +105,9 @@ export default function planMode(pi: ExtensionAPI) {
 	const approved = fs.readFileSync(path.join(DIR, "approved.md"), "utf8");
 	let state: PlanState = { enabled: false, reviewed: false };
 	let needFull = false;
-	let pending: { kind: "new" | "exit"; planPath: string } | undefined;
+	let pending: { kind: "new" | "exit"; planPath: string; model?: ModelChoice } | undefined;
+	let queuedModel: ModelChoice | undefined;
+	let selectedModel: ModelChoice | undefined;
 
 	const persist = () => pi.appendEntry(ENTRY, { ...state });
 
@@ -118,6 +132,7 @@ export default function planMode(pi: ExtensionAPI) {
 	}
 
 	function enter(ctx: ExtensionContext): void {
+		selectedModel = undefined;
 		state.enabled = true;
 		state.mark = state.said?.length ?? 0;
 		needFull = true;
@@ -131,6 +146,21 @@ export default function planMode(pi: ExtensionAPI) {
 		setPlanTools(false);
 		ctx.ui.setStatus(ENTRY, undefined);
 		persist();
+	}
+
+	async function applyImplementationModel(ctx: ExtensionContext, choice: ModelChoice): Promise<string | undefined> {
+		const model = ctx.modelRegistry.find(choice.provider, choice.id);
+		if (!model) return `Model ${choice.provider}/${choice.id} is not available.`;
+		if (ctx.model?.provider !== model.provider || ctx.model?.id !== model.id) {
+			try {
+				const applied = await pi.setModel(model);
+				if (!applied) return `No API key for ${choice.provider}/${choice.id}.`;
+			} catch (error) {
+				return error instanceof Error ? error.message : String(error);
+			}
+		}
+		if (choice.thinkingLevel !== undefined) pi.setThinkingLevel(choice.thinkingLevel);
+		return undefined;
 	}
 
 	pi.registerFlag("plan", { description: "Start in plan mode", type: "boolean", default: false });
@@ -149,9 +179,15 @@ export default function planMode(pi: ExtensionAPI) {
 
 	pi.on("session_start", async (event, ctx) => {
 		restore(ctx);
-		const title = handoff[TITLE_KEY];
-		delete handoff[TITLE_KEY];
-		if (event.reason === "new" && title) pi.setSessionName(title);
+		const carried = handoff[HANDOFF_KEY];
+		delete handoff[HANDOFF_KEY];
+		if (event.reason === "new" && carried) {
+			pi.setSessionName(carried.title);
+			if (carried.model) {
+				const error = await applyImplementationModel(ctx, carried.model);
+				if (error) ctx.ui.notify(`${error} Using this session's default model.`, "warning");
+			}
+		}
 		// A session opened by /implement starts with reason "new" and must not plan again.
 		if (!state.enabled && pi.getFlag("plan") === true && event.reason === "startup") enter(ctx);
 	});
@@ -208,6 +244,8 @@ export default function planMode(pi: ExtensionAPI) {
 			} catch (err) {
 				return text(err instanceof Error ? err.message : String(err), true);
 			}
+			const previousPlanPath = state.planPath;
+			if (started.path !== previousPlanPath) selectedModel = undefined;
 			if (state.planPath === started.path) {
 				state = { ...state, root, reviewed: false };
 			} else if (started.existing) {
@@ -236,35 +274,97 @@ export default function planMode(pi: ExtensionAPI) {
 		},
 	});
 
-	async function approval(ctx: ExtensionContext, planPath: string, unverified: number) {
+	async function approval(ctx: ExtensionContext, planPath: string, unverified: number, models: readonly ModelChoice[]) {
 		const name = path.basename(planPath);
 		const title = `Plan: ${name} | Review: ${state.verdict ?? "none"} | Unverified: ${unverified}`;
+		let modelIndex = selectedModel
+			? models.findIndex((model) => model.provider === selectedModel!.provider && model.id === selectedModel!.id)
+			: -1;
+		if (modelIndex < 0) modelIndex = initialApprovalState(models).modelIndex;
+
+		async function choose(): Promise<ApprovalResult | undefined> {
+			if (ctx.mode === "tui") {
+				return ctx.ui.custom<ApprovalResult | undefined>(
+					(tui, theme, _keybindings, done) =>
+						new ApprovalPanel(
+							tui,
+							theme,
+							{
+								title,
+								actions: APPROVAL_ACTIONS,
+								models,
+								initial: { actionIndex: 0, modelIndex, menuOpen: false },
+							},
+							done,
+						),
+				);
+			}
+			for (;;) {
+				if (models.length >= 2) {
+					const choice = await ctx.ui.select(`${title} | Model: ${modelLabel(models[modelIndex])}`, [
+						...APPROVAL_ACTIONS,
+						CHANGE_MODEL,
+					]);
+					if (choice === undefined) return undefined;
+					if (choice === CHANGE_MODEL) {
+						const picked = await ctx.ui.select(MODEL_MENU_TITLE, models.map(modelLabel));
+						if (picked !== undefined) {
+							const found = models.findIndex((model) => modelLabel(model) === picked);
+							if (found >= 0) modelIndex = found;
+						}
+						continue;
+					}
+					if (APPROVAL_ACTIONS.includes(choice)) return { action: choice, model: models[modelIndex] };
+					continue;
+				}
+				const choice = await ctx.ui.select(title, [...APPROVAL_ACTIONS]);
+				if (choice === undefined) return undefined;
+				if (APPROVAL_ACTIONS.includes(choice)) return { action: choice, model: models[modelIndex] };
+			}
+		}
+
 		for (;;) {
-			const choice = await ctx.ui.select(title, [NEW_SESSION, HERE, REFINE, SAVE, OPEN]);
-			if (choice === NEW_SESSION) {
-				pending = { kind: "new", planPath };
+			const picked = await choose();
+			if (!picked) {
+				return {
+					...text("The user closed the dialog without deciding. Plan mode stays on. Stop and wait for the user's next message."),
+					terminate: true,
+				};
+			}
+			selectedModel = picked.model;
+			const pickedIndex = picked.model ? models.indexOf(picked.model) : -1;
+			if (pickedIndex >= 0) modelIndex = pickedIndex;
+			if (picked.action === NEW_SESSION) {
+				pending = { kind: "new", planPath, model: picked.model };
 				return { ...text("Approved. Implementation starts in a new session. Stop now and make no further tool calls."), terminate: true };
 			}
-			if (choice === HERE) {
+			if (picked.action === HERE) {
+				if (picked.model) {
+					const error = await applyImplementationModel(ctx, picked.model);
+					if (error) {
+						ctx.ui.notify(error, "error");
+						continue;
+					}
+				}
 				leave(ctx);
 				return text(
 					`Plan approved. Write access is restored. Execute ${planPath} step by step and verify each step before the next. Where the plan conflicts with what you explored earlier, the plan wins. Where a <rule-reminder> conflicts with a literal in the plan, follow the rule, unless the plan names that rule and waives it with a reason.`,
 				);
 			}
-			if (choice === REFINE) {
+			if (picked.action === REFINE) {
 				const wish = await ctx.ui.editor("What should change in the plan?", "");
 				if (!wish?.trim()) continue;
 				heard(wish);
 				return text(`The user wants changes before approving:\n${wish}\nUpdate the plan with edit, then call plan_submit again.`);
 			}
-			if (choice === SAVE) {
+			if (picked.action === SAVE) {
 				pending = { kind: "exit", planPath };
 				return {
 					...text(`Plan saved: ${planPath}. The user implements it later with /implement ${planPath}. Stop now and make no further tool calls.`),
 					terminate: true,
 				};
 			}
-			if (choice === OPEN) {
+			if (picked.action === OPEN) {
 				const current = fs.readFileSync(planPath, "utf8");
 				const edited = await ctx.ui.editor(name, current);
 				if (edited !== undefined && edited !== current) fs.writeFileSync(planPath, edited);
@@ -294,8 +394,34 @@ export default function planMode(pi: ExtensionAPI) {
 			if (!fs.existsSync(planPath)) return text(`No plan file at ${planPath}. Call plan_start again.`, true);
 			const root = state.root ?? ctx.cwd;
 			let config: PlanConfig;
+			let models: ModelChoice[] = [];
 			try {
-				config = resolvePlanConfig(SettingsManager.create(ctx.cwd, getAgentDir()).getGlobalSettings());
+				const settings = SettingsManager.create(ctx.cwd, getAgentDir(), { projectTrusted: ctx.isProjectTrusted() });
+				config = resolvePlanConfig(settings.getGlobalSettings());
+				const scoped = ctx.scopedModels.map((entry) => ({
+					provider: entry.model.provider,
+					id: entry.model.id,
+					...(entry.thinkingLevel !== undefined ? { thinkingLevel: entry.thinkingLevel } : {}),
+				}));
+				const registry: ModelLookup = {
+					find: (provider, id) => {
+						const model = ctx.modelRegistry.find(provider, id);
+						return model ? { provider: model.provider, id: model.id } : undefined;
+					},
+					isAvailable: (provider, id) => {
+						const model = ctx.modelRegistry.find(provider, id);
+						return model ? ctx.modelRegistry.hasConfiguredAuth(model) : false;
+					},
+					available: () =>
+						ctx.modelRegistry.getAvailable().map((model) => ({ provider: model.provider, id: model.id })),
+				};
+				models = implementationModels({
+					defaultProvider: settings.getDefaultProvider(),
+					defaultModel: settings.getDefaultModel(),
+					enabledConfigured: (settings.getEnabledModels()?.length ?? 0) > 0,
+					scoped,
+					registry,
+				});
 			} catch (err) {
 				return text(err instanceof Error ? err.message : String(err), true);
 			}
@@ -367,7 +493,7 @@ export default function planMode(pi: ExtensionAPI) {
 				}
 			}
 			if (!ctx.hasUI) return { ...text(`Plan ready: ${planPath}\nReview: ${state.verdict}`), terminate: true };
-			return approval(ctx, planPath, result.notes.length);
+			return approval(ctx, planPath, result.notes.length, models);
 		},
 	});
 
@@ -376,10 +502,12 @@ export default function planMode(pi: ExtensionAPI) {
 		const next = pending;
 		pending = undefined;
 		if (next.kind === "new" && event.aborted) {
+			queuedModel = undefined;
 			ctx.ui.notify(`Plan approved, run aborted. Start it with /implement ${next.planPath}`, "warning");
 			return;
 		}
 		if (next.kind === "new") {
+			queuedModel = next.model;
 			pi.sendUserMessage(`/implement ${next.planPath}`, { expandPromptTemplates: true });
 			return;
 		}
@@ -390,6 +518,8 @@ export default function planMode(pi: ExtensionAPI) {
 	pi.registerCommand("implement", {
 		description: "Implement a plan file, in a new session unless this one has no messages yet",
 		handler: async (args, ctx) => {
+			const requestedModel = queuedModel;
+			queuedModel = undefined;
 			const arg = args.trim();
 			const planPath = arg ? resolvePlanTarget(arg, ctx.cwd) : state.planPath;
 			if (!planPath) {
@@ -408,12 +538,16 @@ export default function planMode(pi: ExtensionAPI) {
 			const title = `${pi.getSessionName() || path.basename(planPath, ".md").replace(/^\d{4}-\d{2}-\d{2}-/, "")} (imp)`;
 			const fresh = !ctx.sessionManager.getBranch().some((entry) => entry.type === "message");
 			if (fresh) {
+				if (requestedModel) {
+					const error = await applyImplementationModel(ctx, requestedModel);
+					if (error) ctx.ui.notify(`${error} Continuing with the current model.`, "warning");
+				}
 				if (state.enabled) leave(ctx);
 				pi.setSessionName(title);
 				pi.sendUserMessage(message);
 				return;
 			}
-			handoff[TITLE_KEY] = title;
+			handoff[HANDOFF_KEY] = { title, ...(requestedModel ? { model: requestedModel } : {}) };
 			// After the switch the captured pi and ctx are stale: send only through the replacement context.
 			const result = await ctx.newSession({
 				parentSession: ctx.sessionManager.getSessionFile(),
@@ -421,7 +555,7 @@ export default function planMode(pi: ExtensionAPI) {
 					await replaced.sendUserMessage(message);
 				},
 			});
-			if (result.cancelled) delete handoff[TITLE_KEY];
+			if (result.cancelled) delete handoff[HANDOFF_KEY];
 		},
 	});
 
