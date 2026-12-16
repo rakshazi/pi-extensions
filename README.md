@@ -25,7 +25,7 @@ Each extension is also its own npm package, installable alone once published:
 pi install npm:@rakshazi/slop-guard
 ```
 
-The package names are `@rakshazi/comment-gate`, `@rakshazi/compaction-on-steroids`, `@rakshazi/nodion`, `@rakshazi/nosleep`, `@rakshazi/phantom-user`, `@rakshazi/plan-mode`, `@rakshazi/rulebooks`, `@rakshazi/schema-trim`, `@rakshazi/session-title`, `@rakshazi/simple-exa`, `@rakshazi/slop-guard`, `@rakshazi/tab-title`, `@rakshazi/ttsr` and `@rakshazi/whimsical`.
+The package names are `@rakshazi/comment-gate`, `@rakshazi/compaction-on-steroids`, `@rakshazi/nodion`, `@rakshazi/nosleep`, `@rakshazi/phantom-user`, `@rakshazi/plan-mode`, `@rakshazi/rulebooks`, `@rakshazi/schema-trim`, `@rakshazi/session-title`, `@rakshazi/simple-exa`, `@rakshazi/slop-guard`, `@rakshazi/tab-title`, `@rakshazi/today`, `@rakshazi/ttsr` and `@rakshazi/whimsical`.
 
 ## Publishing
 
@@ -41,6 +41,7 @@ Small stuff:
 - schema-trim: replace bloated tool descriptions with your own
 - slop-guard: ban annoying slop patterns
 - tab-title: nice, state aware, animated terminal tab title
+- today: tell the model today's date, and tell it again when the date changes
 - simple-exa: just web search and fetch, with protection against injection attacks in untrusted input + fallback for things like Reddit
 - whimsical: your own working messages, plain or JAPANEESINGU BIIMU
 
