@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
 export const NOTES_REMINDER_MESSAGE_TYPE = "compaction-context-notes-reminder";
@@ -16,10 +17,10 @@ export type NotesReadResult =
 	| { kind: "unreadable"; code: string };
 
 export interface NotesCycleOptions {
-	agentDir: string;
-	sessionId: string;
+	sessionFile: string | undefined;
 	thresholdPercent: number;
 	now?: () => Date;
+	tempRoot?: string;
 }
 
 function errorCode(error: unknown): string {
@@ -27,22 +28,13 @@ function errorCode(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
-export function createNotesPath(agentDir: string, sessionId: string, now: Date): string {
-	if (
-		!sessionId ||
-		sessionId === "." ||
-		sessionId === ".." ||
-		sessionId.includes("/") ||
-		sessionId.includes("\\")
-	) {
-		throw new Error("invalid session id for context notes");
-	}
+export function createNotesPath(sessionFile: string, now: Date): string {
 	const timestamp = now.toISOString().replace(/[:.]/g, "-");
-	return path.join(agentDir, "sessions", sessionId, `NOTES_${timestamp}.md`);
+	const stem = path.basename(sessionFile, path.extname(sessionFile));
+	return path.join(path.dirname(sessionFile), `${stem}.NOTES_${timestamp}.md`);
 }
 
-export function createNotesFile(agentDir: string, sessionId: string, now: Date): string {
-	const filePath = createNotesPath(agentDir, sessionId, now);
+function reserveNotesFile(filePath: string): string {
 	fs.mkdirSync(path.dirname(filePath), { recursive: true });
 	const base = filePath.slice(0, -3);
 	for (let suffix = 0; ; suffix++) {
@@ -55,6 +47,10 @@ export function createNotesFile(agentDir: string, sessionId: string, now: Date):
 			throw error;
 		}
 	}
+}
+
+export function createNotesFile(sessionFile: string, now: Date): string {
+	return reserveNotesFile(createNotesPath(sessionFile, now));
 }
 
 export function readNotesFile(filePath: string): NotesReadResult {
@@ -117,20 +113,29 @@ export function hasNotesAttachment(summary: string, notesPath: string): boolean 
 }
 
 export class NotesCycle {
-	private readonly agentDir: string;
-	private readonly sessionId: string;
+	private readonly sessionFile: string | undefined;
+	private readonly tempRoot: string | undefined;
 	private readonly thresholdPercent: number;
 	private readonly now: () => Date;
 	private armed = false;
 	private activePath: string | undefined;
 	private reminderText: string | undefined;
 	private persisted = false;
+	private ephemeralDir: string | undefined;
 
 	constructor(options: NotesCycleOptions) {
-		this.agentDir = options.agentDir;
-		this.sessionId = options.sessionId;
+		this.sessionFile = options.sessionFile || undefined;
+		this.tempRoot = options.tempRoot;
 		this.thresholdPercent = options.thresholdPercent;
 		this.now = options.now ?? (() => new Date());
+	}
+
+	private createNotesFile(): string {
+		const now = this.now();
+		if (this.sessionFile) return createNotesFile(this.sessionFile, now);
+		this.ephemeralDir ??= fs.mkdtempSync(path.join(this.tempRoot ?? os.tmpdir(), "compaction-notes-"));
+		const timestamp = now.toISOString().replace(/[:.]/g, "-");
+		return reserveNotesFile(path.join(this.ephemeralDir, `NOTES_${timestamp}.md`));
 	}
 
 	reset(): void {
@@ -145,7 +150,7 @@ export class NotesCycle {
 			if (usagePercent === null || usagePercent < this.thresholdPercent) return undefined;
 			this.armed = true;
 			try {
-				const notesPath = createNotesFile(this.agentDir, this.sessionId, this.now());
+				const notesPath = this.createNotesFile();
 				const text = formatReminderMessage(notesPath, this.thresholdPercent, usagePercent);
 				this.activePath = notesPath;
 				this.reminderText = text;

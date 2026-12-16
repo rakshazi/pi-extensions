@@ -143,8 +143,7 @@ export default function compactionPrompts(pi: ExtensionAPI): void {
 				? undefined
 				: createNotesHooks({
 						thresholdPercent: config.notes.thresholdPercent,
-						agentDir: getAgentDir(),
-						sessionId: ctx.sessionManager.getSessionId(),
+						sessionFile: ctx.sessionManager.getSessionFile(),
 						notify: (hookCtx, message) => notify(hookCtx as ExtensionContext, message, "warning"),
 						sendMessage: (message) => pi.sendMessage(message, { triggerTurn: false }),
 					});

@@ -21,7 +21,8 @@ function makeRoot(t: { after(fn: () => void): void }): string {
 }
 
 function notesPathFor(root: string, timestamp = FIXED_ISO): string {
-	return path.join(root, "sessions", "hook-session", `NOTES_${timestamp}.md`);
+	const name = `2026-12-16T15-13-53-696Z_hook-session.NOTES_${timestamp}.md`;
+	return path.join(root, "sessions", "--project--", name);
 }
 
 test("the reminder is injected once in context and persisted once per cycle", (t) => {
@@ -35,8 +36,7 @@ test("the reminder is injected once in context and persisted once per cycle", (t
 	};
 	const hooks = createNotesHooks({
 		thresholdPercent: 40,
-		agentDir: root,
-		sessionId: "hook-session",
+		sessionFile: path.join(root, "sessions", "--project--", "2026-12-16T15-13-53-696Z_hook-session.jsonl"),
 		notify: (_ctx, message) => warnings.push(message),
 		sendMessage: (message) => sent.push(message),
 		now: () => new Date("2026-12-16T15:30:45.123Z"),
@@ -92,7 +92,7 @@ test("the reminder is injected once in context and persisted once per cycle", (t
 		customType: NOTES_REMINDER_MESSAGE_TYPE,
 		content: "old reminder",
 		display: false,
-		details: { path: path.join(root, "sessions", "hook-session", "NOTES_old.md") },
+		details: { path: path.join(root, "sessions", "--project--", "2026-12-16T15-13-53-696Z_hook-session.NOTES_old.md") },
 		timestamp: 0,
 	};
 	const filtered = hooks.onContext({ messages: [old, persisted] }, ctx);
@@ -126,8 +126,7 @@ test("attachSummary embeds notes and warns when the notes path becomes unreadabl
 	};
 	const hooks = createNotesHooks({
 		thresholdPercent: 40,
-		agentDir: root,
-		sessionId: "hook-session",
+		sessionFile: path.join(root, "sessions", "--project--", "2026-12-16T15-13-53-696Z_hook-session.jsonl"),
 		notify: (_ctx, message) => warnings.push(message),
 		sendMessage: () => {},
 		now: () => new Date("2026-12-16T15:30:45.123Z"),
@@ -163,8 +162,7 @@ test("onCompact persists fresh notes after a built-in summary and resets the cyc
 	};
 	const hooks = createNotesHooks({
 		thresholdPercent: 40,
-		agentDir: root,
-		sessionId: "hook-session",
+		sessionFile: path.join(root, "sessions", "--project--", "2026-12-16T15-13-53-696Z_hook-session.jsonl"),
 		notify: (_ctx, message) => warnings.push(message),
 		sendMessage: (message) => sent.push(message),
 		now: () => clock,
@@ -205,8 +203,7 @@ test("onCompact skips the custom message when the summary already embeds the cur
 	};
 	const hooks = createNotesHooks({
 		thresholdPercent: 40,
-		agentDir: root,
-		sessionId: "hook-session",
+		sessionFile: path.join(root, "sessions", "--project--", "2026-12-16T15-13-53-696Z_hook-session.jsonl"),
 		notify: (_ctx, message) => warnings.push(message),
 		sendMessage: (message) => sent.push(message),
 		now: () => new Date("2026-12-16T15:30:45.123Z"),
@@ -232,8 +229,7 @@ test("onCompact propagates a sendMessage error and still resets the cycle", (t) 
 	};
 	const hooks = createNotesHooks({
 		thresholdPercent: 40,
-		agentDir: root,
-		sessionId: "hook-session",
+		sessionFile: path.join(root, "sessions", "--project--", "2026-12-16T15-13-53-696Z_hook-session.jsonl"),
 		notify: (_ctx, message) => warnings.push(message),
 		sendMessage: () => {
 			throw new Error("send failed");

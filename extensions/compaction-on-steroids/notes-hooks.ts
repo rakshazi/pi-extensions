@@ -14,8 +14,8 @@ export interface NotesHookMessage {
 
 export interface NotesHookOptions {
 	thresholdPercent: number;
-	agentDir: string;
-	sessionId: string;
+	sessionFile: string | undefined;
+	tempRoot?: string;
 	notify(ctx: NotesHookContext, message: string, type: "warning"): void;
 	sendMessage(message: NotesHookMessage): void;
 	now?: () => Date;
@@ -31,8 +31,8 @@ export interface NotesHooks {
 export function createNotesHooks(options: NotesHookOptions): NotesHooks {
 	const cycle = new NotesCycle({
 		thresholdPercent: options.thresholdPercent,
-		agentDir: options.agentDir,
-		sessionId: options.sessionId,
+		sessionFile: options.sessionFile,
+		tempRoot: options.tempRoot,
 		now: options.now,
 	});
 
