@@ -393,3 +393,66 @@ test("a non-object mask block warns and keeps the defaults", () => {
 	assert.equal(config.mask.headChars, 300);
 	assert.ok(config.warnings.some((w) => w.includes('"compaction.mask" must be an object or false')));
 });
+
+test("absent notes config leaves context notes off with no warning", (t) => {
+	const { root, agentDir, bundledDir } = makeDirs();
+	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+	for (const settings of [undefined, {}, { compaction: {} }]) {
+		const config = loadConfig(settings, agentDir, bundledDir);
+		assert.deepEqual(config.notes, {});
+		assert.equal(config.warnings.some((warning) => warning.includes("compaction.notes")), false);
+	}
+});
+
+test("valid notes thresholds are accepted without takeover", (t) => {
+	const { root, agentDir, bundledDir } = makeDirs();
+	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+	for (const thresholdPercent of [1, 40, 99]) {
+		const config = loadConfig({ compaction: { notes: { thresholdPercent } } }, agentDir, bundledDir);
+		assert.deepEqual(config.notes, { thresholdPercent });
+		assert.equal(config.hasTakeover, false);
+		assert.deepEqual(config.warnings, [NO_CUSTOM]);
+	}
+});
+
+test("invalid notes settings warn and keep context notes off", (t) => {
+	const objectWarning = 'compaction-on-steroids: "compaction.notes" must be an object; context notes stay off.';
+	const missingWarning =
+		'compaction-on-steroids: "compaction.notes.thresholdPercent" is required to enable context notes; context notes stay off.';
+	const rangeWarning =
+		'compaction-on-steroids: "compaction.notes.thresholdPercent" must be an integer from 1 to 99; context notes stay off.';
+	const unknownWarning = 'compaction-on-steroids: unknown key "compaction.notes.bogus"; ignoring it.';
+	const cases: Array<[unknown, string[]]> = [
+		[{ compaction: { notes: "on" } }, [objectWarning, NO_CUSTOM]],
+		[{ compaction: { notes: [] } }, [objectWarning, NO_CUSTOM]],
+		[{ compaction: { notes: {} } }, [missingWarning, NO_CUSTOM]],
+		[{ compaction: { notes: { bogus: true } } }, [unknownWarning, missingWarning, NO_CUSTOM]],
+		[{ compaction: { notes: { thresholdPercent: 0 } } }, [rangeWarning, NO_CUSTOM]],
+		[{ compaction: { notes: { thresholdPercent: 100 } } }, [rangeWarning, NO_CUSTOM]],
+		[{ compaction: { notes: { thresholdPercent: 40.5 } } }, [rangeWarning, NO_CUSTOM]],
+		[{ compaction: { notes: { thresholdPercent: "40" } } }, [rangeWarning, NO_CUSTOM]],
+	];
+	for (const [settings, expected] of cases) {
+		const { root, agentDir, bundledDir } = makeDirs();
+		t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+		const config = loadConfig(settings, agentDir, bundledDir);
+		assert.deepEqual(config.notes, {});
+		assert.deepEqual(config.warnings, expected);
+	}
+});
+
+test("unknown keys under compaction.notes warn and valid thresholds still apply", (t) => {
+	const { root, agentDir, bundledDir } = makeDirs();
+	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+	const config = loadConfig(
+		{ compaction: { notes: { thresholdPercent: 40, bogus: true, other: 1 } } },
+		agentDir,
+		bundledDir,
+	);
+	assert.deepEqual(config.notes, { thresholdPercent: 40 });
+	assert.deepEqual(config.warnings, [
+		'compaction-on-steroids: unknown key "compaction.notes.bogus"; ignoring it.',
+		'compaction-on-steroids: unknown key "compaction.notes.other"; ignoring it.',
+		NO_CUSTOM,
+	]);
+});

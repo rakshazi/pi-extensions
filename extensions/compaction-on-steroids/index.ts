@@ -11,10 +11,12 @@ import {
 
 import { type LoadedConfig, loadConfig, type ThinkingLevel } from "./config.ts";
 import { DEFAULT_MASK_SETTINGS } from "./mask.ts";
+import { createNotesHooks, type NotesHooks } from "./notes-hooks.ts";
 import { type ContextLike, replaceLeadingSystemMessage } from "./prompt.ts";
 import { type CompactFn, type RunnerAuth, runCustomCompaction } from "./runner.ts";
 
 let loaded: LoadedConfig | undefined;
+let notesHooks: NotesHooks | undefined;
 
 type RegisteredModel = NonNullable<ExtensionContext["model"]>;
 type AuthResult = { ok: true; auth: RunnerAuth } | { ok: false; error: string };
@@ -39,6 +41,7 @@ function reload(ctx: ExtensionContext): LoadedConfig {
 			prompts: {},
 			model: {},
 			mask: DEFAULT_MASK_SETTINGS,
+			notes: {},
 			warnings: [`compaction-on-steroids: could not read settings.json (${message}); using Pi's built-in prompts.`],
 			hasAnyPrompt: false,
 			hasTakeover: false,
@@ -135,7 +138,46 @@ export default function compactionPrompts(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => {
 		const config = reload(ctx);
 		loaded = config;
+		notesHooks =
+			config.notes.thresholdPercent === undefined
+				? undefined
+				: createNotesHooks({
+						thresholdPercent: config.notes.thresholdPercent,
+						agentDir: getAgentDir(),
+						sessionId: ctx.sessionManager.getSessionId(),
+						notify: (hookCtx, message) => notify(hookCtx as ExtensionContext, message, "warning"),
+						sendMessage: (message) => pi.sendMessage(message, { triggerTurn: false }),
+					});
 		for (const warning of config.warnings) notify(ctx, warning, "warning");
+	});
+
+	pi.on("context", (event, ctx) => {
+		if (!notesHooks) return undefined;
+		try {
+			return notesHooks.onContext(event, ctx);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			notify(
+				ctx,
+				`compaction-on-steroids: could not create context notes file (${message}); no reminder sent this cycle.`,
+				"warning",
+			);
+			return undefined;
+		}
+	});
+
+	pi.on("turn_end", (_event, ctx) => {
+		if (!notesHooks) return;
+		try {
+			notesHooks.onTurnEnd(ctx);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			notify(
+				ctx,
+				`compaction-on-steroids: could not create context notes file (${message}); no reminder sent this cycle.`,
+				"warning",
+			);
+		}
 	});
 
 	pi.on("session_before_compact", async (event, ctx) => {
@@ -161,7 +203,13 @@ export default function compactionPrompts(pi: ExtensionAPI): void {
 			info: (message) => notify(ctx, message, "info"),
 			sessionName: ctx.sessionManager.getSessionName(),
 		});
-		return result ? { compaction: result } : undefined;
+		if (!result) return undefined;
+		if (notesHooks) result.summary = notesHooks.attachSummary(result.summary, ctx);
+		return { compaction: result };
+	});
+
+	pi.on("session_compact", (event, ctx) => {
+		notesHooks?.onCompact(event, ctx);
 	});
 
 	pi.on("session_before_tree", async (event, ctx) => {

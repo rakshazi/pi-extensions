@@ -17,6 +17,9 @@ Or install the whole set from git: `pi install git:github.com/rakshazi/pi-extens
   "compaction": {
     "model": "llama-swap/lfm3-1.7b",
     "thinkingLevel": "off",
+    "notes": {
+      "thresholdPercent": 40
+    },
     "mask": {
       "enabled": true,
       "headChars": 300,
@@ -39,6 +42,12 @@ Or install the whole set from git: `pi install git:github.com/rakshazi/pi-extens
 ```
 
 The five prompt keys are `compaction.prompts.initial`, `compaction.prompts.update`, `compaction.prompts.turnPrefix`, `compaction.prompts.system` and `branchSummary.prompts.summary`. The masking keys are `compaction.mask.enabled`, `compaction.mask.headChars`, `compaction.mask.keepUnderChars` and `compaction.mask.alwaysKeepTools`.
+
+## Context notes
+
+Context notes are opt-in through `compaction.notes.thresholdPercent`, an integer from 1 to 99. When context usage first reaches that percentage in a compaction cycle, the extension creates one empty `NOTES_<timestamp>.md` file under `getAgentDir()/sessions/<session-id>/` and adds a reminder to the request context that names the exact path. The reminder is persisted once per cycle as a hidden message, so it sits at a fixed position in the context and stays visible until the next compaction resets the cycle. This keeps the prompt prefix stable for caching. Write notes to the named path before compaction starts.
+
+On a custom compaction, the extension strips old notes blocks from the summary and embeds fresh non-empty notes under `## Agent context notes (written before compaction)` with a clear preamble and the `Source: <path>` line. When Pi's built-in compaction or another extension produces the summary, the extension persists the same labeled notes as a custom message directly after the compaction summary, so the notes survive reloads and enter later compactions. Missing, empty and unreadable notes files leave compaction unchanged; an unreadable file shows a warning.
 
 ## Tool-result masking
 
@@ -119,7 +128,7 @@ As a local extension under `~/.pi/agent/extensions` it loads after npm packages.
 ## Tests
 
 ```bash
-node --test extensions/compaction-on-steroids/config.test.ts extensions/compaction-on-steroids/mask.test.ts extensions/compaction-on-steroids/prompt.test.ts extensions/compaction-on-steroids/runner.test.ts extensions/compaction-on-steroids/sanitize.test.ts
+node --test extensions/compaction-on-steroids/config.test.ts extensions/compaction-on-steroids/mask.test.ts extensions/compaction-on-steroids/notes.test.ts extensions/compaction-on-steroids/notes-hooks.test.ts extensions/compaction-on-steroids/prompt.test.ts extensions/compaction-on-steroids/runner.test.ts extensions/compaction-on-steroids/sanitize.test.ts
 ```
 
 ## License

@@ -40,10 +40,15 @@ export interface ModelSelection {
 	thinkingLevel?: ThinkingLevel;
 }
 
+export interface NotesSettings {
+	thresholdPercent?: number;
+}
+
 export interface LoadedConfig {
 	prompts: PromptSet;
 	model: ModelSelection;
 	mask: MaskSettings;
+	notes: NotesSettings;
 	warnings: string[];
 	hasAnyPrompt: boolean;
 	hasTakeover: boolean;
@@ -189,6 +194,32 @@ export function resolveMask(
 	return { settings, configured: true };
 }
 
+/** Reads `compaction.notes`; context notes are off unless a valid threshold is set. */
+export function resolveNotes(root: Record<string, unknown>, warn: (message: string) => void): NotesSettings {
+	const compaction = root.compaction;
+	if (!isPlainObject(compaction) || compaction.notes === undefined) return {};
+	const raw = compaction.notes;
+	if (!isPlainObject(raw)) {
+		warn('"compaction.notes" must be an object; context notes stay off.');
+		return {};
+	}
+	for (const key of Object.keys(raw)) {
+		if (key !== "thresholdPercent") {
+			warn(`unknown key "compaction.notes.${key}"; ignoring it.`);
+		}
+	}
+	if (raw.thresholdPercent === undefined) {
+		warn('"compaction.notes.thresholdPercent" is required to enable context notes; context notes stay off.');
+		return {};
+	}
+	const value = raw.thresholdPercent;
+	if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 99) {
+		warn('"compaction.notes.thresholdPercent" must be an integer from 1 to 99; context notes stay off.');
+		return {};
+	}
+	return { thresholdPercent: value };
+}
+
 export function loadConfig(settings: unknown, agentDir: string, bundledDir: string): LoadedConfig {
 	const warnings: string[] = [];
 	const warn = (message: string) => {
@@ -207,6 +238,7 @@ export function loadConfig(settings: unknown, agentDir: string, bundledDir: stri
 		if (isPlainObject(root.compaction)) compaction = root.compaction;
 		else warn('"compaction" must be an object in settings.json; using bundled and built-in prompts.');
 	}
+	const notes = resolveNotes(root, warn);
 
 	let compactionPrompts: Record<string, unknown> = {};
 	if (compaction.prompts !== undefined) {
@@ -281,5 +313,5 @@ export function loadConfig(settings: unknown, agentDir: string, bundledDir: stri
 
 	if (!hasAnyPrompt) warn("no custom prompts configured and no bundled prompts found; using Pi's built-in prompts.");
 
-	return { prompts, model, mask: mask.settings, warnings, hasAnyPrompt, hasTakeover };
+	return { prompts, model, mask: mask.settings, notes, warnings, hasAnyPrompt, hasTakeover };
 }

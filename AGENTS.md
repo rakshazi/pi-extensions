@@ -22,6 +22,7 @@ Personal extensions for the Pi coding agent, in TypeScript with no build step: P
 
 ## Conventions
 
+- Cache is sacred. Extensions must be as cache-friendly as possible, with minimal possible impact on the prior history to keep byte-exact cache hits.
 - Pi loads an extension module again for every session, with no module cache. State lives in session entries on the branch, as in `extensions/ttsr/index.ts` and `extensions/rulebooks/index.ts`; a value that has to cross a session switch goes on `globalThis`, as in `extensions/plan-mode/index.ts`.
 - Logic that has tests sits in modules that import only `node:` and sibling files (`extensions/plan-mode/gate.ts`, `extensions/plan-mode/check.ts`). `extensions/plan-mode/index.ts` imports Pi runtime packages and cannot load under `node --test`.
 - Hook tests drive an extension through the fake `pi` object in `extensions/ttsr/harness.ts` and point `PI_CODING_AGENT_DIR` at a temp dir. With the variable unset, the extension reads the live `~/.pi/agent/rules`.
