@@ -1,0 +1,31 @@
+// a bare string is an ok call's output; a tuple carries the ok flag
+type In = string | [output: string, ok: boolean];
+
+export const CASES: Record<string, { hit: In[]; miss: In[] }> = {
+	"out.warning": { hit: ["warning: unused x", "WARN deprecated", "a.go:3: warning: x"], miss: ["0 warnings", "grep warning_count x"] },
+	"out.timeout": { hit: ["request timed out", "context deadline exceeded", "ETIMEDOUT"], miss: ["timeout: 30s"] },
+	"out.nilptr": { hit: ["panic: runtime error: invalid memory address or nil pointer dereference", "TypeError: Cannot read properties of undefined (reading 'x')", "x.map is not a function"], miss: ["nil pointer check added"] },
+	"out.nofile": { hit: ["cat: x: No such file or directory"], miss: ["no such file"] },
+	"out.5xx": { hit: ["HTTP/1.1 502 Bad Gateway", "503 Service Unavailable", "status: 500"], miss: ["  500 lines", "x.ts:503: y"] },
+	"out.404": { hit: ["HTTP/2 404", "404 Not Found", "statusCode\": 404"], miss: ["  404 core/x.ts", "line 404"] },
+	"out.deprecated": { hit: ["DeprecationWarning: x", "x is deprecated"], miss: ["DEPRECATED"] },
+	"out.ratelimit": { hit: ["429 Too Many Requests", "Rate limit exceeded", "rate limited"], miss: ["rate limit: 100/min configured"] },
+	"out.modmissing": { hit: ["Error: Cannot find module 'x'", "ModuleNotFoundError: No module named 'y'"], miss: ["module found"] },
+	"out.traceback": { hit: ["Traceback (most recent call last):\n  File x"], miss: ["  Traceback (most recent call last)"] },
+	"out.usage": { hit: [["Usage: tool [flags]", false]], miss: ["Usage: tool [flags]", [" usage: x", false]] },
+	"out.syntax": { hit: ["SyntaxError: Unexpected token", "bash: syntax error near x"], miss: ["syntax highlighting on"] },
+	"out.fatal": { hit: ["fatal: not a git repository", "y".repeat(20000) + "\nfatal: x"], miss: ["non-fatal: x", "fatal: x\n" + "y".repeat(8000)] },
+	"out.notfound": { hit: ["bash: foo: command not found"], miss: ["command found"] },
+	"out.killed": { hit: ["Killed", "Process exited with exit code 137"], miss: ["Killed 3 processes", "exit code 1"] },
+	"out.denied": { hit: ["Permission denied (publickey)", "permission denied"], miss: ["permission granted"] },
+	"out.conflict": { hit: ["CONFLICT (content): Merge conflict in x"], miss: ["no conflict ("] },
+	"out.panic": { hit: ["panic: boom"], miss: ["  panic: indented"] },
+	"out.segfault": { hit: ["Segmentation fault (core dumped)"], miss: ["segment fault-tolerance"] },
+	"out.connrefused": { hit: ["connect ECONNREFUSED 127.0.0.1:5432", "Connection refused"], miss: ["connection reset"] },
+	"out.dns": { hit: ["curl: (6) Could not resolve host: x", "getaddrinfo ENOTFOUND y"], miss: ["host resolved"] },
+	"out.diskfull": { hit: ["write: No space left on device"], miss: ["space left: 10G"] },
+	"out.portinuse": { hit: ["listen EADDRINUSE: :3000", "bind: Address already in use"], miss: ["address in config"] },
+	"out.assert": { hit: ["AssertionError [ERR_ASSERTION]", "assertion failed: x"], miss: ["assertions: 12"] },
+	"out.empty": { hit: ["", "  \n"], miss: [["", false], "x"] },
+	"out.huge": { hit: ["x".repeat(30_000)], miss: ["x".repeat(29_999)] },
+};

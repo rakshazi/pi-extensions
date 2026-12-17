@@ -25,7 +25,7 @@ Each extension is also its own npm package, installable alone once published:
 pi install npm:@rakshazi/slop-guard
 ```
 
-The package names are `@rakshazi/comment-gate`, `@rakshazi/compaction-on-steroids`, `@rakshazi/nodion`, `@rakshazi/nosleep`, `@rakshazi/phantom-user`, `@rakshazi/plan-mode`, `@rakshazi/rulebooks`, `@rakshazi/schema-trim`, `@rakshazi/session-title`, `@rakshazi/simple-exa`, `@rakshazi/slop-guard`, `@rakshazi/tab-title`, `@rakshazi/today`, `@rakshazi/ttsr` and `@rakshazi/whimsical`.
+The package names are `@rakshazi/achievements`, `@rakshazi/comment-gate`, `@rakshazi/compaction-on-steroids`, `@rakshazi/nodion`, `@rakshazi/nosleep`, `@rakshazi/phantom-user`, `@rakshazi/plan-mode`, `@rakshazi/rulebooks`, `@rakshazi/schema-trim`, `@rakshazi/session-title`, `@rakshazi/simple-exa`, `@rakshazi/slop-guard`, `@rakshazi/tab-title`, `@rakshazi/today`, `@rakshazi/ttsr` and `@rakshazi/whimsical`.
 
 ## Publishing
 
@@ -57,5 +57,6 @@ In-context-learning stuff:
 
 Big stuff:
 
+- achievements: 700 achievements and 77 roasts from your sessions, with a collection browser, unlock bands and cards, and legendary splash screens. Pure fun, absolutely useless.
 - plan-mode: this is a tricky one. It is an opinionated plan mode that has the following algorithm: investigate & interview -> write plan -> review it with subagent -> propose plan. Then you decide to either implement it (new session or the current one), adjust, or save the plan file for later and exit. Has dependencies on subagents and a user interview tools, so check extension's README before using.
 - nodion: [nodion.com](https://app.nodion.com/?ref=5ZBGCPCZ) inference provider integration, supporting coding-plan (subscription) only models (configurable)

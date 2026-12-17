@@ -7,6 +7,7 @@
 	"private": true,
 	"type": "module",
 	"workspaces": [
+		"extensions/achievements",
 		"extensions/comment-gate",
 		"extensions/nodion",
 		"extensions/nosleep",

@@ -1,0 +1,130 @@
+import type { Achievement } from "../core/types.ts";
+import { CLOCK } from "./sessions/clock.ts";
+import { LIFE } from "./sessions/life.ts";
+import { RUNS } from "./sessions/runs.ts";
+
+export const SESSIONS: Achievement[] = [
+	{
+		id: "marathon", title: "This Was Supposed To Be Quick", category: "sessions", rarity: "rare", visibility: "hinted",
+		rule: { fact: "turn", scope: "session", gte: 100 },
+		description: "Reach 100 turns in one session.",
+		clue: "It was only going to take a minute.",
+		flavor: "You are still checking one thing, and it is dark outside now.",
+	},
+	{
+		id: "tantric", title: "Tantric Session", category: "sessions", rarity: "epic", visibility: "secret",
+		rule: { fact: "turn", scope: "session", gte: 300 },
+		description: "Reach 300 turns in one session.",
+		clue: "Longer. No, longer.",
+		flavor: "Three hundred turns and nobody has finished.",
+	},
+	{
+		id: "quickie", title: "In and Out", category: "sessions", rarity: "common", visibility: "hinted",
+		rule: { fact: "session.quickie", scope: "life", gte: 5 },
+		description: "Finish five sessions in a single turn, with barely a tool call.",
+		clue: "No cuddling required.",
+		flavor: "In, out, efficient, no cuddling.",
+	},
+	{
+		id: "night-owl", title: "Werewolf Hours", category: "sessions", rarity: "rare", visibility: "hinted",
+		rule: { fact: "prompt.night", scope: "life", gte: 25 },
+		description: "Send 25 prompts between midnight and 05:00.",
+		clue: "The moon called.",
+		flavor: "The moon called. You answered in a terminal.",
+	},
+	{
+		id: "dawn-patrol", title: "Dawn Patrol", category: "sessions", rarity: "rare", visibility: "secret",
+		rule: { fact: "prompt.dawn", scope: "life", gte: 10 },
+		description: "Send 10 prompts between 05:00 and 07:00.",
+		clue: "The sun is a rumour.",
+		flavor: "Dawn broke and you were already elbows-deep in a diff.",
+	},
+	{
+		id: "weekend-warrior", title: "Weekend Affair", category: "sessions", rarity: "common", visibility: "hinted",
+		rule: { fact: "prompt.weekend", scope: "life", gte: 50 },
+		description: "Send 50 prompts on weekends.",
+		clue: "The weekdays must never find out.",
+		flavor: "Saturday and Sunday both know your name. The weekdays suspect nothing.",
+	},
+	{
+		id: "compact-first", title: "Squeezed Dry", category: "sessions", rarity: "common", visibility: "hinted",
+		rule: { fact: "compact", scope: "life", gte: 1 },
+		description: "Survive your first context compaction.",
+		clue: "Things got tight.",
+		flavor: "The agent forgot all the boring parts, lucky thing.",
+	},
+	{
+		id: "compact-25", title: "Compression Kink", category: "sessions", rarity: "rare", visibility: "visible",
+		rule: { fact: "compact", scope: "life", gte: 25 },
+		description: "Go through 25 compactions.",
+		flavor: "You have learned to enjoy being compressed.",
+	},
+	{
+		id: "fork-first", title: "Branching Timeline", category: "sessions", rarity: "rare", visibility: "hinted",
+		rule: { fact: "fork", scope: "life", gte: 1 },
+		description: "Fork a session.",
+		clue: "What if we did it over there?",
+		flavor: "Somewhere another you is still cleaning up.",
+	},
+	{
+		id: "timeline-menace", title: "Timeline Menace", category: "sessions", rarity: "epic", visibility: "secret",
+		rule: { fact: "tree", scope: "session", gte: 5 },
+		description: "Navigate the session tree five times in one session.",
+		clue: "Rewrite history until it behaves.",
+		flavor: "Five rewrites of history. The timeline has filed a complaint.",
+	},
+	{
+		id: "model-polyamory", title: "Model Polyamory", category: "sessions", rarity: "rare", visibility: "hinted",
+		rule: { fact: "model.switch", scope: "life", gte: 10 },
+		description: "Switch models ten times.",
+		clue: "Variety is the spice of inference.",
+		flavor: "Commitment issues look good on you.",
+	},
+	{
+		id: "regular", title: "A Regular", category: "sessions", rarity: "common", visibility: "visible",
+		rule: { fact: "day.active", scope: "life", gte: 7 },
+		description: "Use Pi on 7 different days.",
+		flavor: "Seven days. The usual?",
+	},
+	{
+		id: "furniture", title: "Part of the Furniture", category: "sessions", rarity: "epic", visibility: "visible",
+		rule: { fact: "day.active", scope: "life", gte: 100 },
+		description: "Use Pi on 100 different days.",
+		flavor: "The chair has taken your shape.",
+	},
+	{
+		id: "centurion", title: "Centurion", category: "sessions", rarity: "epic", visibility: "visible",
+		rule: { fact: "session.active", scope: "life", gte: 100 },
+		description: "Run 100 sessions.",
+		flavor: "Formation holds, shields up, tab still open.",
+	},
+	{
+		id: "sessions-1000", title: "A Thousand and One Nights", category: "sessions", rarity: "legendary", visibility: "visible",
+		rule: { fact: "session.active", scope: "life", gte: 1000 },
+		description: "Run 1,000 sessions.",
+		flavor: "Every one of them ended on a cliffhanger.",
+	},
+	{
+		id: "over-9000", title: "It's Over 9000!", category: "sessions", rarity: "legendary", visibility: "visible",
+		rule: { fact: "prompt", scope: "life", gte: 9001 },
+		description: "Send 9,001 prompts.",
+		flavor: "WHAT, NINE THOUSAND?! The scouter just exploded. Vegeta is crushing the pieces in his fist.",
+	},
+	{
+		id: "comeback", title: "Back From the Dead", category: "sessions", rarity: "legendary", visibility: "secret",
+		rule: { fact: "comeback", scope: "life", gte: 1 },
+		description: "Come back after two weeks away.",
+		clue: "Absence makes the terminal fonder.",
+		flavor: "Two weeks gone. The terminal kept the lights on.",
+	},
+	{
+		id: "anniversary", title: "Many Happy Returns", category: "sessions", rarity: "legendary", visibility: "secret",
+		rule: { fact: "anniversary", scope: "life", gte: 1 },
+		description: "Still here a year after your first prompt.",
+		clue: "Time flies when you are shipping.",
+		flavor: "Nobody expected this to last a year, least of all the agent.",
+	},
+	...RUNS,
+	...LIFE,
+	...CLOCK,
+];

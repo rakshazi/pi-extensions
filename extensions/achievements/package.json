@@ -1,0 +1,24 @@
+{
+	"name": "@rakshazi/achievements",
+	"version": "0.1.0",
+	"description": "Achievements for Pi: unlock 700 achievements and 77 roasts from your sessions",
+	"license": "LGPL-3.0-or-later",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/rakshazi/pi-extensions.git",
+		"directory": "extensions/achievements"
+	},
+	"keywords": ["pi-package"],
+	"type": "module",
+	"pi": {
+		"extensions": ["./index.ts"]
+	},
+	"files": ["index.ts", "catalog", "core", "ui", "README.md", "LICENSE"],
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*",
+		"@earendil-works/pi-tui": "*"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}
