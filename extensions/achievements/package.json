@@ -13,7 +13,7 @@
 	"pi": {
 		"extensions": ["./index.ts"]
 	},
-	"files": ["index.ts", "catalog", "core", "ui", "README.md", "LICENSE"],
+	"files": ["index.ts", "catalog", "core", "ui", "screenshots", "README.md", "LICENSE"],
 	"peerDependencies": {
 		"@earendil-works/pi-coding-agent": "*",
 		"@earendil-works/pi-tui": "*"

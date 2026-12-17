@@ -2,6 +2,22 @@
 
 Achievements for Pi. Pure fun, absolute useless otherwise. It watches your interactive sessions (prompts, tool calls, turns, compactions, forks, model switches) and unlocks 700 achievements plus 77 roasts. Most are visible, some only show a clue, and a few stay secret until you earn them.
 
+## Screenshots
+
+Unlock bands by rarity:
+
+| Common | Rare |
+|---|---|
+| ![Common unlock band](screenshots/common.png) | ![Rare unlock band](screenshots/rare.png) |
+| **Epic** | **Legendary** |
+| ![Epic unlock band](screenshots/epic.png) | ![Legendary unlock band](screenshots/legendary.png) |
+| **Roast** | |
+| ![Roast band](screenshots/roast.png) | |
+
+The legendary full-screen splash, shown once the editor is empty:
+
+![Legendary full-screen splash](screenshots/legendary-splash.png)
+
 ## Install
 
 ```sh
