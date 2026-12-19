@@ -11,8 +11,8 @@ Personal extensions for [Pi Agent](https://pi.dev). Details and stories about ea
 | [slop-guard](./extensions/slop-guard/README.md) | Block machine-flavoured prose at write time | small |
 | [session-title](./extensions/session-title/README.md) | Name a session from its first real prompt | small |
 | [tab-title](./extensions/tab-title/README.md) | Show session state in the terminal title | small |
-| [whimsical](./extensions/whimsical/README.md) | Your own working messages, from plain to JAPANEESINGU BIIMU | small |
 | [today](./extensions/today/README.md) | Tell the model today's date, and tell it again when the date changes | small |
+| [whimsical](./extensions/whimsical/README.md) | Your own working messages, from plain to JAPANEESINGU BIIMU | fun |
 | [achievements](./extensions/achievements/README.md) | Unlock 700 achievements and 77 roasts from your sessions | fun |
 | [simple-exa](./extensions/simple-exa/README.md) | Web search and fetch with untrusted-input handling | specific |
 | [compaction-on-steroids](./extensions/compaction-on-steroids/README.md) | Seven-heading checkpoints, sanitization, map-reduce and deterministic fallbacks for small local models | specific |
